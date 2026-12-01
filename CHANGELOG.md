@@ -12,6 +12,9 @@ The feeder's **Updates** page shows the newest entry as "What's new".
 **Notable events**
 - The firsts say what kind they are: **First type**, **First airline** and **First country**
   (they all read "First"), on the dashboard card and in SkyStats' Records log.
+- SkyStats' Records log shows **one day at a time**: arrows step to the earlier or later day that
+  had events (quiet days are skipped), with **Back to today**. It stays the same size however long
+  your history gets, instead of a list of days that kept growing.
 
 **SkyStats**
 - Clicking a registration on the **Interesting** tab opens its search in a new browser tab, so
