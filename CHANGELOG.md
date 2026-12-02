@@ -3,7 +3,7 @@
 What changed in each K4NZA ADS-B Feeder release. The newest release is at the top.
 The feeder's **Updates** page shows the newest entry as "What's new".
 
-## v3.0.15-42 (unreleased)
+## v3.0.15-42 (2026-12-01)
 
 **NAS backup**
 - Choose **how often** the NAS backup runs: every 6 hours, every 12 hours, every night or once a
