@@ -11,6 +11,9 @@ The feeder's **Updates** page shows the newest entry as "What's new".
 - After an update, your browser could keep showing the old SkyStats for hours or days (old
   header, old Records view, registrations opening in the same tab) until you forced a reload.
   SkyStats now tells the browser to check for a new version on every visit.
+- On narrow windows and phones, SkyStats now puts its sections (Activity, Routes, Interesting,
+  Records, Search) behind a menu button at the left, the same way the feeder's top bar does,
+  instead of a row of tabs that scrolled sideways.
 
 ## v3.0.15-42 (2026-12-01)
 
