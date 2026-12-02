@@ -14,6 +14,9 @@ The feeder's **Updates** page shows the newest entry as "What's new".
 - On narrow windows and phones, SkyStats now puts its sections (Activity, Routes, Interesting,
   Records, Search) behind a menu button at the left, the same way the feeder's top bar does,
   instead of a row of tabs that scrolled sideways.
+- Home: the "Your feeds on other sites" cards under **Feed status details and links** are gone.
+  They repeated the **You are feeding** table above them, which still links to each site's map
+  and feed status page.
 
 ## v3.0.15-42 (2026-12-01)
 

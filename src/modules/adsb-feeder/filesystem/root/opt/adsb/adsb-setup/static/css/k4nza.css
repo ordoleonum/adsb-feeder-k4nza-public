@@ -607,52 +607,6 @@ footer { color: var(--k4-muted); }
   gap: 0.35rem;
 }
 
-/* "Your feeds on other sites": one small card per site, links as pill buttons */
-.k4-agg-links {
-  display: grid !important;
-  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
-  gap: 0.75rem;
-  margin-left: 0;
-  margin-right: 0;
-}
-/* the grid above must not undo "hidden" when there's nothing to show */
-.k4-agg-links.d-none { display: none !important; }
-.k4-agg-links > [class*="col-"] {
-  width: auto;
-  max-width: none;
-  padding: 0.85rem 1rem;
-  margin: 0 !important;
-  background: var(--k4-surface);
-  border: 1px solid var(--k4-border);
-  border-radius: var(--k4-radius);
-  box-shadow: var(--k4-shadow);
-}
-.k4-agg-links > .k4-agg-links-title {
-  grid-column: 1 / -1;
-  background: none;
-  border: 0;
-  box-shadow: none;
-  padding: 0;
-}
-.k4-agg-links hr { display: none; }
-.k4-agg-links .lead { font-size: 1rem; font-weight: 600; margin-bottom: 0.4rem; }
-.k4-agg-links ul { list-style: none; padding: 0; margin: 0 0 0.4rem; display: flex; flex-wrap: wrap; gap: 0.4rem; }
-.k4-agg-links table { margin: 0 0 0.4rem !important; }
-.k4-agg-links ul a,
-.k4-agg-links td a {
-  display: inline-block;
-  padding: 0.28rem 0.7rem;
-  border: 1px solid var(--k4-border);
-  border-radius: 999px;
-  background: var(--k4-surface-2);
-  font-size: 0.82rem;
-  text-decoration: none;
-  line-height: 1.3;
-}
-.k4-agg-links ul a:hover,
-.k4-agg-links td a:hover { border-color: var(--k4-accent); background: var(--k4-accent-soft); }
-.k4-agg-links .small, .k4-agg-links > [class*="col-"] { font-size: 0.85rem; }
-
 /* ---------- -28 audit: everything lines up with the page title ---------- */
 /* this theme (MDB) names the row gutter --mdb-gutter-x; plain Bootstrap --bs-gutter-x */
 .row { --k4-gutter: var(--mdb-gutter-x, var(--bs-gutter-x, 1.5rem)); }
@@ -685,12 +639,6 @@ footer { color: var(--k4-muted); }
   .k4-nav-item { padding: 0.32rem 0.75rem; }
   .k4-nav-sub .k4-nav-item { padding: 0.22rem 0.6rem; }
 }
-/* feed cards: the station name gets its own line above the link pills
-   (it was squeezed into a narrow column beside them) */
-.k4-agg-links table, .k4-agg-links tbody { display: block; }
-.k4-agg-links tr { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
-.k4-agg-links th { flex: 0 0 100%; padding: 0 !important; font-weight: 600; color: var(--k4-muted); font-size: 0.8rem; }
-.k4-agg-links td { padding: 0 !important; }
 /* phones: checkboxes big enough to tap (on Data Sharing the site name next to
    each one is a link, so the box itself is the only target) */
 @media (max-width: 700px) {
