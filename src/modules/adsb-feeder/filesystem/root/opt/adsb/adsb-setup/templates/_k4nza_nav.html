@@ -123,9 +123,11 @@
   {% endif %}
   <button class="k4-iconbtn" type="button" id="k4-theme-toggle" title="Switch light / dark mode" aria-label="Switch light or dark mode"><span class="k4-show-light">{{ icon('moon') }}</span><span class="k4-show-dark">{{ icon('sun') }}</span></button>
   </div>
-  {# elements the stock scripts still reference #}
-  <span id="kofi-navbar-button" class="d-none"></span>
 </header>
+{# elements the stock scripts still reference. Outside the top bar: the stock
+   script un-hides it on wide screens, and inside the bar's grid it became a
+   second row that pushed everything 8 px up #}
+<span id="kofi-navbar-button" class="d-none"></span>
 
 <div id="k4-backdrop" class="d-lg-none"></div>
 <aside id="k4-sidebar" aria-label="Main menu">
