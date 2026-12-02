@@ -61,3 +61,35 @@ def test_skystats_size_missing_folder(tmp_path):
     k4nza_health._size_cache.update(t=0.0, bytes=None)
     r = k4nza_health.skystats_size(str(tmp_path / "db"), tmp_path / "h.json")
     assert r["bytes"] == 1000
+
+
+# ---------------------------------------------------------------- SD card errors
+
+
+def _ext4(tmp_path, name="mmcblk0p2", count="0", first="0", last="0"):
+    d = tmp_path / name
+    d.mkdir(parents=True)
+    (d / "errors_count").write_text(count + "\n")
+    (d / "first_error_time").write_text(first + "\n")
+    (d / "last_error_time").write_text(last + "\n")
+    return tmp_path
+
+
+def test_disk_errors_none(tmp_path, monkeypatch):
+    monkeypatch.setattr(k4nza_health, "_root_block_name", lambda path="/": "mmcblk0p2")
+    r = k4nza_health.disk_errors("/", _ext4(tmp_path))
+    assert r == {"count": 0, "first_epoch": None, "last_epoch": None, "state": "ok"}
+
+
+def test_disk_errors_failing_card(tmp_path, monkeypatch):
+    monkeypatch.setattr(k4nza_health, "_root_block_name", lambda path="/": "mmcblk0p2")
+    r = k4nza_health.disk_errors("/", _ext4(tmp_path, count="57", first="1796170000", last="1796175000"))
+    assert r["state"] == "bad" and r["count"] == 57
+    assert r["first_epoch"] == 1796170000 and r["last_epoch"] == 1796175000
+
+
+def test_disk_errors_unknown_when_not_ext4(tmp_path, monkeypatch):
+    monkeypatch.setattr(k4nza_health, "_root_block_name", lambda path="/": "sda1")
+    assert k4nza_health.disk_errors("/", tmp_path)["state"] == "unknown"
+    monkeypatch.setattr(k4nza_health, "_root_block_name", lambda path="/": None)
+    assert k4nza_health.disk_errors("/", tmp_path)["state"] == "unknown"

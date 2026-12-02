@@ -223,6 +223,28 @@
           setHealth("k4-t-sd", fmtBytes(sd.free_bytes), sd.state === "ok" ? "good" : sd.state, tip);
         }
 
+        const se = h.sd_errors || {};
+        const alertBox = $id("k4-sd-alert");
+        if (se.state === "ok") {
+          setHealth("k4-t-sdh", "OK", "good", "SD card: no read or write errors recorded");
+          if (alertBox) alertBox.classList.add("d-none");
+        } else if (se.state === "bad") {
+          const since = se.first_epoch ? ` since ${fmtClock(se.first_epoch)}` : "";
+          const tip = `SD card: ${se.count} error(s) recorded${since}. The card is returning damaged data and may soon stop the Pi from starting`;
+          setHealth("k4-t-sdh", "ERRORS", "bad", tip);
+          if (alertBox) {
+            alertBox.textContent = "";
+            const strong = document.createElement("strong");
+            strong.textContent = "The SD card is failing. ";
+            alertBox.append(strong,
+              `The Pi has recorded ${se.count} error(s) reading the card${since}` +
+              (se.last_epoch ? `, the last ${fmtClock(se.last_epoch)}` : "") +
+              ". Make a backup now (Backup page) and move to a new, high-endurance card. " +
+              "Don't install updates on this card: the next restart may not come back.");
+            alertBox.classList.remove("d-none");
+          }
+        }
+
         const db = h.skystats || {};
         if (db.bytes !== null && db.bytes !== undefined) {
           let tip = `SkyStats history: ${fmtBytes(db.bytes)}`;

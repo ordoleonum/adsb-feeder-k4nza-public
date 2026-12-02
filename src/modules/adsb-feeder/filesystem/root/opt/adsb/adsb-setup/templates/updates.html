@@ -15,6 +15,13 @@
   {% endwith %}
 </div>
 
+{% if sd_errors.state == 'bad' %}
+<div class="alert alert-danger">
+  <strong>The SD card is failing.</strong> The Pi has recorded {{ sd_errors.count }} error(s) reading the card.
+  Installing updates writes a lot to the card, and the restart afterwards may not come back.
+  Make a backup (<a href="/backup">Backup</a>) and move to a new, high-endurance card before updating.
+</div>
+{% endif %}
 {% if pre_update.message and not pre_update.ok %}
 <div class="alert alert-danger d-flex flex-wrap align-items-center gap-2">
   <span class="me-auto">{{ pre_update.message }} Check the NAS (Backup page), then try again.</span>

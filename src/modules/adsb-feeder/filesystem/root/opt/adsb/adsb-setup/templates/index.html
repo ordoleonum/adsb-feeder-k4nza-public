@@ -211,6 +211,7 @@
       {# Pi health, filled in by k4nza-ui.js #}
       <section class="k4-card">
         <div class="k4-card-head"><h2>Station health</h2></div>
+        <div id="k4-sd-alert" class="alert alert-danger d-none mb-3" role="alert"></div>
         <div id="k4-health-tiles" class="k4-tiles k4-health" data-freedom-units="{{ 1 if is_enabled('freedom_units') else 0 }}">
           <div class="k4-tile d-none" id="k4-t-cpu" title="Temperature of the Pi's processor"><span class="k4-health-icon" aria-hidden="true"></span>
             <div><div class="k4-tile-label">CPU temperature</div><div class="k4-tile-value">&ndash;</div></div></div>
@@ -220,6 +221,8 @@
             <div><div class="k4-tile-label">Power supply</div><div class="k4-tile-value">&ndash;</div></div></div>
           <div class="k4-tile d-none" id="k4-t-sd" title="Free disk space"><span class="k4-health-icon" aria-hidden="true"></span>
             <div><div class="k4-tile-label">Disk free</div><div class="k4-tile-value">&ndash;</div></div></div>
+          <div class="k4-tile d-none" id="k4-t-sdh" title="SD card errors"><span class="k4-health-icon" aria-hidden="true"></span>
+            <div><div class="k4-tile-label">SD card</div><div class="k4-tile-value">&ndash;</div></div></div>
           <div class="k4-tile d-none" id="k4-t-data" title="Size of the SkyStats history"><span class="k4-health-icon" aria-hidden="true"></span>
             <div><div class="k4-tile-label">SkyStats data</div><div class="k4-tile-value">&ndash;</div></div></div>
         </div>

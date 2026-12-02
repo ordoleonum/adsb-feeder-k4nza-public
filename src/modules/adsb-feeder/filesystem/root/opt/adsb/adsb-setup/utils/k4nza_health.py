@@ -1,5 +1,5 @@
-"""Pi health readings for the top bar: SD card space, SkyStats data size and
-power supply. (The CPU temperature has its own, older endpoint.)
+"""Pi health readings for the top bar: SD card space, SD card errors, SkyStats
+data size and power supply. (The CPU temperature has its own, older endpoint.)
 
 Everything here is cheap except the SkyStats size, which walks the database
 folder; it is cached for 10 minutes. A small daily size history is kept so
@@ -47,6 +47,38 @@ def sd_state(free: int, total: int) -> str:
     if free < 2 * gb or pct < 10:
         return "warn"
     return "ok"
+
+
+def _root_block_name(path: str = "/") -> Optional[str]:
+    """Kernel name of the partition holding path, for example 'mmcblk0p2'."""
+    try:
+        dev = os.stat(path).st_dev
+        link = Path(f"/sys/dev/block/{os.major(dev)}:{os.minor(dev)}")
+        return link.resolve().name if link.exists() else None
+    except OSError:
+        return None
+
+
+def _read_int(path: Path) -> Optional[int]:
+    try:
+        return int(path.read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def disk_errors(path: str = "/", sys_ext4: Path = Path("/sys/fs/ext4")) -> dict:
+    """Filesystem errors the kernel has recorded on the card (ext4 keeps the count
+    on the card itself until a disk check repairs it). Errors here mean the card is
+    returning damaged data: a failing SD card gives this warning before the Pi
+    stops booting."""
+    name = _root_block_name(path)
+    base = sys_ext4 / name if name else None
+    count = _read_int(base / "errors_count") if base else None
+    if count is None:
+        return {"count": None, "first_epoch": None, "last_epoch": None, "state": "unknown"}
+    first = _read_int(base / "first_error_time") or None
+    last = _read_int(base / "last_error_time") or None
+    return {"count": count, "first_epoch": first, "last_epoch": last, "state": "bad" if count > 0 else "ok"}
 
 
 def folder_size(path: Path) -> int:

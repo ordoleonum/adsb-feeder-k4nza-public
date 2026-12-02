@@ -15,6 +15,13 @@ The feeder's **Updates** page shows the newest entry as "What's new".
 - Without NAS backup, updates still run, and the Updates page reminds you to make a backup first.
 - **Go back** and the recovery page never wait for a backup, so they work even when the NAS is down.
 
+**SD card health**
+- The dashboard's Station health card has a new **SD card** tile. When the Pi records errors
+  reading the card (a sign it is wearing out and returning damaged data), the tile turns red and a
+  red warning appears: make a backup and move to a new card before the Pi stops starting. The
+  Updates page shows the same warning, because an update and the restart after it are when a
+  failing card usually gives out.
+
 **Menus**
 - **Graphs** moved from the top menu bar into the **System** menu, right under Management (also in
   the phone menu). The top bar is now Overview, Live map, SkyStats, Setup and System.
