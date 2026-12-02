@@ -16,6 +16,8 @@ GOOD = {
     "user": "k4nza",
     "password": "p@ss, word=1",
     "time": "03:00",
+    "frequency": "daily",
+    "weekday": 6,
     "keep": 3,
 }
 
@@ -263,3 +265,125 @@ def test_mount_refuses_a_share_that_is_not_really_mounted(tmp_path):
     assert not ok
     assert "did not stay connected" in message
     assert not (tmp_path / "cred").exists()
+
+
+# ---------------------------------------------------------------- how often
+
+
+@pytest.mark.parametrize("change", [{"frequency": "hourly"}, {"weekday": 7}, {"weekday": "x"}])
+def test_validate_rejects_bad_schedule(change):
+    assert nas.validate(dict(GOOD, **change))
+
+
+def test_old_settings_file_gets_nightly_default(tmp_path):
+    old = {k: v for k, v in GOOD.items() if k not in ("frequency", "weekday")}
+    nas._write_json(tmp_path / nas.SETTINGS_NAME, old)
+    s = nas.load_settings(tmp_path)
+    assert s["frequency"] == "daily" and s["weekday"] == 6 and nas.validate(s) == []
+
+
+def test_every_6_hours_slots_and_window():
+    s = dict(GOOD, frequency="6h", time="03:00")
+    assert nas.due(s, {}, datetime(2026, 12, 1, 9, 30)) == "2026-12-01 09:00"
+    assert nas.due(s, {}, datetime(2026, 12, 1, 2, 0)) == "2026-11-30 21:00"
+    assert nas.due(s, {}, datetime(2026, 12, 1, 23, 59)) == "2026-12-01 21:00"
+    # the window closes an hour before the next slot
+    assert nas.due(s, {}, datetime(2026, 12, 1, 14, 30)) is None
+    assert nas.due(s, {"done_slot": "2026-12-01 09:00"}, datetime(2026, 12, 1, 10, 0)) is None
+
+
+def test_every_12_hours():
+    s = dict(GOOD, frequency="12h", time="06:30")
+    assert nas.due(s, {}, datetime(2026, 12, 1, 18, 31)) == "2026-12-01 18:30"
+    assert nas.due(s, {}, datetime(2026, 12, 1, 7, 0)) == "2026-12-01 06:30"
+
+
+def test_weekly_only_on_the_chosen_day():
+    s = dict(GOOD, frequency="weekly", weekday=6, time="03:00")  # Sunday
+    assert nas.due(s, {}, datetime(2026, 12, 6, 4, 0)) == "2026-12-06 03:00"  # a Sunday
+    assert nas.due(s, {}, datetime(2026, 12, 7, 4, 0)) is None  # Monday
+    assert nas.due(s, {}, datetime(2026, 12, 6, 2, 0)) is None  # Sunday, before the time
+
+
+def test_describe_schedule():
+    assert nas.describe(GOOD) == "every night at 03:00"
+    assert nas.describe(dict(GOOD, frequency="6h")) == "every 6 hours (starting 03:00)"
+    assert nas.describe(dict(GOOD, frequency="weekly", weekday=0)) == "every Monday at 03:00"
+
+
+def test_page_saves_frequency_and_day(tmp_path):
+    _, messages = _post(tmp_path, _form(nas_frequency="weekly", nas_weekday="2"))
+    saved = nas.load_settings(tmp_path)
+    assert saved["frequency"] == "weekly" and saved["weekday"] == 2
+    assert "every Wednesday at 03:00 and before every update" in messages[0]
+
+
+# ---------------------------------------------------------------- backup before an update
+
+
+def test_update_anyway_is_one_time_and_per_kind(tmp_path):
+    with patch.object(nas, "UPDATE_ANYWAY_FILE", tmp_path / "anyway"):
+        nas.allow_update_anyway("os")
+        assert nas.take_update_anyway("feeder") is False  # wrong kind uses it up
+        nas.allow_update_anyway("os")
+        assert nas.take_update_anyway("os") is True
+        assert nas.take_update_anyway("os") is False
+
+
+def _pre_update(tmp_path, kind="os", remote="127.0.0.1", headers=None, run=None):
+    from types import SimpleNamespace
+
+    import app as app_module
+    from flask import Flask
+
+    fake = SimpleNamespace(
+        _d=SimpleNamespace(config_path=tmp_path),
+        _nas_site_name=lambda: "k4nza",
+        _nas_dump_skystats=lambda: None,
+        write_backup_zip=lambda f, include_graphs: None,
+    )
+    with (
+        patch.object(nas, "PRE_UPDATE_FILE", tmp_path / "pre.json"),
+        patch.object(nas, "UPDATE_ANYWAY_FILE", tmp_path / "anyway"),
+        patch.object(nas, "run_backup", run or (lambda *a, **k: (True, "Saved 1 MB", 1))),
+        Flask(__name__).test_request_context(
+            "/api/k4nza/pre_update_backup",
+            method="POST",
+            data={"kind": kind},
+            headers=headers or {},
+            environ_base={"REMOTE_ADDR": remote},
+        ),
+    ):
+        return app_module.AdsbIm.k4nza_pre_update_backup(fake), nas.load_pre_update()
+
+
+def test_pre_update_only_from_the_pi_itself(tmp_path):
+    resp, _ = _pre_update(tmp_path, remote="192.168.0.92")
+    assert resp.status_code == 403
+    resp, _ = _pre_update(tmp_path, headers={"X-Forwarded-For": "192.168.0.92"})
+    assert resp.status_code == 403
+
+
+def test_pre_update_without_nas_lets_the_update_run(tmp_path):
+    result, saved = _pre_update(tmp_path)
+    assert result["ok"] is True and result["skipped"] is True
+    assert "not set up" in saved["message"]
+
+
+def test_pre_update_backup_failure_blocks_then_update_anyway(tmp_path):
+    nas.save_settings(tmp_path, GOOD)
+    fail = lambda *a, **k: (False, "Could not reach the NAS", 0)  # noqa: E731
+    result, saved = _pre_update(tmp_path, run=fail)
+    assert result["ok"] is False and saved["kind"] == "os"
+    assert "did not run" in saved["message"] and "Could not reach the NAS" in saved["message"]
+    assert nas.load_status(tmp_path)["ok"] is False
+    (tmp_path / "anyway").write_text("os\n")
+    result, _ = _pre_update(tmp_path, run=fail)
+    assert result["ok"] is True and "Update anyway" in result["message"]
+
+
+def test_pre_update_backup_success(tmp_path):
+    nas.save_settings(tmp_path, GOOD)
+    result, _ = _pre_update(tmp_path, kind="feeder")
+    assert result["ok"] is True and result["skipped"] is False
+    assert "before the feeder update" in result["message"]

@@ -411,6 +411,10 @@ class AdsbIm:
         # nightly backup to a NAS (SMB share)
         self.app.add_url_rule("/k4nza/nas-backup", "k4nza_nas_backup", self.k4nza_nas_backup_post, methods=["POST"])
         self.app.add_url_rule("/api/k4nza/nas_backup_status", "k4nza_nas_backup_status", self.k4nza_nas_backup_status)
+        # backup right before an update; only scripts on the Pi itself may call it
+        self.app.add_url_rule(
+            "/api/k4nza/pre_update_backup", "k4nza_pre_update_backup", self.k4nza_pre_update_backup, methods=["POST"]
+        )
         # SkyStats database restore
         self.app.add_url_rule(
             "/restoreskystatsdb", "restoreskystatsdb", self.restore_skystats_db, methods=["POST"]
@@ -5643,6 +5647,8 @@ class AdsbIm:
         if action in ("save", "test"):
             for key in ("host", "share", "folder", "user", "time"):
                 settings[key] = form.get(f"nas_{key}", "").strip()
+            # a page opened before the update has no "how often" field: keep the saved one
+            settings["frequency"] = form.get("nas_frequency", settings["frequency"]).strip()
             # an empty password field keeps the saved password
             if form.get("nas_password", ""):
                 settings["password"] = form.get("nas_password", "")
@@ -5650,6 +5656,10 @@ class AdsbIm:
                 settings["keep"] = int(form.get("nas_keep", settings["keep"]))
             except ValueError:
                 settings["keep"] = 0
+            try:
+                settings["weekday"] = int(form.get("nas_weekday", settings["weekday"]))
+            except ValueError:
+                settings["weekday"] = -1
             # base.html rewrites every checkbox on submit to send "1" (on) or "0" (off);
             # "on" is what a browser sends without that script
             settings["enabled"] = form.get("nas_enabled") in ("1", "on")
@@ -5663,17 +5673,18 @@ class AdsbIm:
 
         if action == "save":
             k4nza_nas_backup.save_settings(config_dir, settings)
-            if settings["enabled"] and (not old["enabled"] or old["time"] != settings["time"]):
-                # the first nightly backup happens at the chosen time, not right away
+            schedule_changed = any(old[k] != settings[k] for k in ("time", "frequency", "weekday"))
+            if settings["enabled"] and (not old["enabled"] or schedule_changed):
+                # the first scheduled backup happens at the chosen time, not right away
                 slot = k4nza_nas_backup.current_slot(settings, datetime.now())
                 if slot:
                     status = k4nza_nas_backup.load_status(config_dir)
                     status["done_slot"] = slot
                     k4nza_nas_backup.save_status(config_dir, status)
             if settings["enabled"]:
-                flash(f"Saved. The NAS backup runs every night at {settings['time']}.", "nas")
+                flash(f"Saved. The NAS backup runs {k4nza_nas_backup.describe(settings)} and before every update.", "nas")
             else:
-                flash("Saved. Nightly NAS backup is off.", "nas")
+                flash("Saved. NAS backup is off.", "nas")
         elif action == "test":
             # testing remembers the connection details but never switches the nightly backup on or off
             k4nza_nas_backup.save_settings(config_dir, dict(settings, enabled=old["enabled"]))
@@ -5686,10 +5697,61 @@ class AdsbIm:
                 flash("A backup is already running.", "nas")
         return redirect(url_for("backup") + "#nas")
 
+    def k4nza_pre_update_backup(self):
+        """Back up to the NAS right before an update; scripts/k4nza-pre-update-backup calls this.
+
+        Answers ok=true when the update may go ahead: the backup worked, NAS backup
+        is not set up (the Updates page warns about that), or "Update anyway" was clicked.
+        """
+        if request.remote_addr not in ("127.0.0.1", "::1") or request.headers.get("X-Forwarded-For"):
+            return make_response("only for the feeder itself", 403)
+        kind = request.form.get("kind", "")
+        if kind not in ("os", "feeder"):
+            return make_response("unknown update kind", 400)
+        what = "Pi OS" if kind == "os" else "feeder"
+        if k4nza_nas_backup.take_update_anyway(kind):
+            state = k4nza_nas_backup.save_pre_update(
+                kind, True, f"No backup before the {what} update: you chose Update anyway.", skipped=True
+            )
+            print_err(f"pre-update backup: skipped ({what} update anyway)")
+            return state
+        config_dir = self._d.config_path
+        settings = k4nza_nas_backup.load_settings(config_dir)
+        if not k4nza_nas_backup.is_set_up(settings):
+            state = k4nza_nas_backup.save_pre_update(
+                kind, True, f"NAS backup is not set up, so no backup was made before the {what} update.", skipped=True
+            )
+            print_err(f"pre-update backup: NAS backup not set up, {what} update goes ahead")
+            return state
+        # a scheduled backup that is running right now finishes first (up to 30 minutes)
+        deadline = time.time() + 1800
+        while k4nza_nas_backup.progress()["running"] and time.time() < deadline:
+            time.sleep(5)
+        print_err(f"pre-update backup: backing up to the NAS before the {what} update")
+        ok, message, total = k4nza_nas_backup.run_backup(
+            settings,
+            self._nas_site_name(),
+            lambda f: self.write_backup_zip(f, include_graphs=True),
+            self._nas_dump_skystats(),
+            log=print_err,
+        )
+        print_err(f"pre-update backup {'succeeded' if ok else 'failed'}: {message}")
+        k4nza_nas_backup.record_result(config_dir, ok, message, total)
+        if ok:
+            text = f"Backed up to the NAS before the {what} update: {message}"
+        else:
+            text = f"The {what} update did not run because the backup before it failed: {message}"
+        return k4nza_nas_backup.save_pre_update(kind, ok, text)
+
     @check_restart_lock
     def k4nza_updates_page(self):
         if request.method == "POST":
             form = request.form
+            anyway = form.get("update_anyway", "")
+            if anyway in ("os", "feeder"):
+                # one update of this kind skips the backup that failed
+                k4nza_nas_backup.allow_update_anyway(anyway)
+                form = {"os_update" if anyway == "os" else "k4nza_feeder_update": "go"}
             if "os_update" in form:
                 k4nza_updates.os_forget()
                 self._system._restart.bg_run(func=self._system.os_update)
@@ -5718,7 +5780,15 @@ class AdsbIm:
             if "check_os" in form:
                 k4nza_updates.os_check(force=True)
             return redirect(url_for("updates"))
-        return render_template("updates.html", k4=k4nza_updates.status(), osu=k4nza_updates.os_status())
+        nas_settings = k4nza_nas_backup.load_settings(self._d.config_path)
+        return render_template(
+            "updates.html",
+            k4=k4nza_updates.status(),
+            osu=k4nza_updates.os_status(),
+            nas_set_up=k4nza_nas_backup.is_set_up(nas_settings),
+            nas_schedule=k4nza_nas_backup.describe(nas_settings),
+            pre_update=k4nza_nas_backup.load_pre_update(),
+        )
 
     @check_restart_lock
     def feeder_update(self, channel):

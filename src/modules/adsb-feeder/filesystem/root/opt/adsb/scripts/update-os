@@ -9,6 +9,13 @@ exec &>> /run/adsb-feeder-image.log
 echo $$ > /run/k4nza-os-update.running
 trap 'rm -f /run/k4nza-os-update.running' EXIT
 
+# K4NZA: back up to the NAS first; if that backup fails, the update waits
+# (the Updates page shows why and offers "Update anyway")
+if [ -x /opt/adsb/scripts/k4nza-pre-update-backup ] && ! /opt/adsb/scripts/k4nza-pre-update-backup os ; then
+    echo "$(date -u +"%FT%T.%3NZ") OS update skipped: the backup before it failed"
+    exit 1
+fi
+
 if [ -x /boot/dietpi/dietpi-update ] ; then
     G_INTERACTIVE=0 CONFIG_CHECK_APT_UPDATES=2 /boot/dietpi/dietpi-update 1
 else

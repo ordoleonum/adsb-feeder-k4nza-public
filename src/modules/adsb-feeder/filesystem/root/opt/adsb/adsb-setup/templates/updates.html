@@ -15,6 +15,22 @@
   {% endwith %}
 </div>
 
+{% if pre_update.message and not pre_update.ok %}
+<div class="alert alert-danger d-flex flex-wrap align-items-center gap-2">
+  <span class="me-auto">{{ pre_update.message }} Check the NAS (Backup page), then try again.</span>
+  <form method="POST"
+        onsubmit="if (!confirm('Run the {{ 'Pi OS' if pre_update.kind == 'os' else 'feeder' }} update WITHOUT a backup first?')) return false; show_spinner(); return true;">
+    <button type="submit" class="btn btn-sm btn-outline-light" name="update_anyway" value="{{ pre_update.kind }}">Update anyway</button>
+  </form>
+</div>
+{% endif %}
+<div class="alert {% if nas_set_up %}alert-info{% else %}alert-warning{% endif %} py-2 small">
+  {% if nas_set_up %}Every update first makes a backup to your NAS ({{ nas_schedule }} as well). If that backup fails, the update does not run.
+  {% else %}NAS backup is not set up, so updates run without a backup first. Make a backup before updating
+  (<a href="/backup">Backup</a>), or set up NAS backup there so it happens automatically.{% endif %}
+  {% if pre_update.message and pre_update.ok %}<br><span class="k4-muted">Last update: {{ pre_update.message }}</span>{% endif %}
+</div>
+
 <div class="row g-3">
   <!-- Feeder software -->
   <div class="col-12 col-xl-6">
@@ -41,8 +57,7 @@
         <button type="submit" class="btn btn-outline-secondary" name="check_updates" value="go"
                 title="Ask GitHub for the newest version again">Check again</button>
       </form>
-      <p class="small k4-muted mb-0">Could take about 5-15 minutes. Your settings and SkyStats data are kept.
-        A backup first is still a good idea (<a href="/backup">Backup</a>).</p>
+      <p class="small k4-muted mb-0">Could take about 5-15 minutes. Your settings and SkyStats data are kept.</p>
 
       {% if k4.notes_html %}
       <details class="k4-notes mt-3" {% if k4.update_available %}open{% endif %}>

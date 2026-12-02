@@ -1,0 +1,33 @@
+#!/bin/bash
+# K4NZA: back up to the NAS right before an update.
+# usage: k4nza-pre-update-backup os|feeder
+# Exit 0: the update may go ahead (backup worked, NAS backup is not set up,
+# or "Update anyway" was clicked). Exit 1: the backup failed, skip the update.
+# The web app does the backup; it also writes the result for the Updates page.
+
+KIND="$1"
+STATE=/run/k4nza-pre-update-backup.json
+now() { date -u +"%FT%T.%3NZ"; }
+
+PORT=$(grep "^AF_WEBPORT=" /opt/adsb/config/.env 2> /dev/null | cut -d= -f2)
+PORT=${PORT:-80}
+
+# the web app may be restarting: give it a couple of minutes to answer
+for _ in $(seq 1 24); do
+    if RESP=$(curl -sS -f -m 2400 -X POST --data "kind=${KIND}" "http://127.0.0.1:${PORT}/api/k4nza/pre_update_backup" 2>&1); then
+        MSG=$(jq -r '.message // ""' <<< "$RESP" 2> /dev/null)
+        echo "$(now) pre-update backup: ${MSG}"
+        if jq -e '.ok == true' <<< "$RESP" > /dev/null 2>&1; then
+            exit 0
+        fi
+        exit 1
+    fi
+    sleep 5
+done
+
+# no answer at all: the backup could not run, so the update does not either
+MSG="The update did not run because the backup before it could not start (the web interface did not answer)."
+echo "$(now) pre-update backup: ${MSG} ${RESP}"
+jq -n --arg kind "$KIND" --arg msg "$MSG" --argjson t "$(date +%s)" \
+    '{kind: $kind, ok: false, skipped: false, message: $msg, time: $t}' > "$STATE" 2> /dev/null
+exit 1

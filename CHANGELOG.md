@@ -5,6 +5,16 @@ The feeder's **Updates** page shows the newest entry as "What's new".
 
 ## v3.0.15-42 (unreleased)
 
+**NAS backup**
+- Choose **how often** the NAS backup runs: every 6 hours, every 12 hours, every night or once a
+  week (pick the day). Settings saved before this update keep backing up every night.
+- **Every update backs up first.** When NAS backup is on, a Pi OS update (from the Updates page or
+  the nightly one) and a feeder update first save a backup to the NAS. If that backup fails, the
+  update does not run: the Updates page says why and offers **Update anyway**. The nightly OS
+  update simply tries again the next night.
+- Without NAS backup, updates still run, and the Updates page reminds you to make a backup first.
+- **Go back** and the recovery page never wait for a backup, so they work even when the NAS is down.
+
 **Menus**
 - **Graphs** moved from the top menu bar into the **System** menu, right under Management (also in
   the phone menu). The top bar is now Overview, Live map, SkyStats, Setup and System.

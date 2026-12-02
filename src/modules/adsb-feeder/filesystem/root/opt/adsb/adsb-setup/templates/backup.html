@@ -54,8 +54,8 @@
 
 <h5 class="mt-4" id="nas">Network backup (NAS)</h5>
 <p>
-Saves a backup to a shared folder on a NAS (for example a Synology) every night: your settings and graphs and,
-when SkyStats is on, the SkyStats database. The feeder only connects to the NAS while the backup runs, so if the
+Saves a backup to a shared folder on a NAS (for example a Synology) on a schedule you choose, and also right
+before every feeder or Pi OS update: your settings and graphs and, when SkyStats is on, the SkyStats database. The feeder only connects to the NAS while the backup runs, so if the
 NAS is switched off the feeder keeps working normally and this page shows that the backup failed. Nothing extra is
 written to the SD card. Older backups are deleted automatically.
 </p>
@@ -83,7 +83,7 @@ written to the SD card. Older backups are deleted automatically.
     <div class="col-12 mb-2">
       <div class="form-check form-switch">
         <input class="form-check-input" type="checkbox" role="switch" name="nas_enabled" id="nas_enabled" {% if nas.enabled %}checked{% endif %}>
-        <label class="form-check-label" for="nas_enabled">Back up to the NAS every night</label>
+        <label class="form-check-label" for="nas_enabled">Back up to the NAS on a schedule and before every update</label>
       </div>
     </div>
     <div class="col-12 col-md-6">
@@ -103,15 +103,32 @@ written to the SD card. Older backups are deleted automatically.
       <input class="form-control" type="password" id="nas_password" name="nas_password" autocomplete="new-password"
              placeholder="{% if nas.has_password %}(saved - leave empty to keep it){% endif %}">
     </div>
-    <div class="col-12 col-md-4">
+    <div class="col-12 col-md-6">
       <label class="form-label mb-0" for="nas_folder">Sub-folder (optional)</label>
       <input class="form-control" id="nas_folder" name="nas_folder" value="{{ nas.folder }}" placeholder="(the feeder name)">
     </div>
-    <div class="col-6 col-md-4">
-      <label class="form-label mb-0" for="nas_time">Time every night</label>
+    <div class="col-6 col-md-3">
+      <label class="form-label mb-0" for="nas_frequency">How often</label>
+      <select class="form-select" id="nas_frequency" name="nas_frequency">
+        <option value="6h" {% if nas.frequency == '6h' %}selected{% endif %}>Every 6 hours</option>
+        <option value="12h" {% if nas.frequency == '12h' %}selected{% endif %}>Every 12 hours</option>
+        <option value="daily" {% if nas.frequency == 'daily' %}selected{% endif %}>Every night</option>
+        <option value="weekly" {% if nas.frequency == 'weekly' %}selected{% endif %}>Once a week</option>
+      </select>
+    </div>
+    <div class="col-6 col-md-3" id="nas_weekday_col" {% if nas.frequency != 'weekly' %}style="display: none;"{% endif %}>
+      <label class="form-label mb-0" for="nas_weekday">Day</label>
+      <select class="form-select" id="nas_weekday" name="nas_weekday">
+        {% for day in ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] %}
+        <option value="{{ loop.index0 }}" {% if nas.weekday == loop.index0 %}selected{% endif %}>{{ day }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-6 col-md-3">
+      <label class="form-label mb-0" for="nas_time" id="nas_time_label">{% if nas.frequency in ('6h', '12h') %}Starting at{% else %}Time{% endif %}</label>
       <input class="form-control" type="time" id="nas_time" name="nas_time" value="{{ nas.time }}">
     </div>
-    <div class="col-6 col-md-4">
+    <div class="col-6 col-md-3">
       <label class="form-label mb-0" for="nas_keep">Backups to keep</label>
       <input class="form-control" type="number" min="1" max="365" id="nas_keep" name="nas_keep" value="{{ nas.keep }}">
     </div>
@@ -130,6 +147,17 @@ written to the SD card. Older backups are deleted automatically.
     computer and use the <a href="/restore">Restore</a> page.
   </p>
 </form>
+<script>
+  (function () {
+    var freq = document.getElementById("nas_frequency");
+    function sync() {
+      document.getElementById("nas_weekday_col").style.display = freq.value === "weekly" ? "" : "none";
+      document.getElementById("nas_time_label").textContent =
+        (freq.value === "6h" || freq.value === "12h") ? "Starting at" : "Time";
+    }
+    freq.addEventListener("change", sync);
+  })();
+</script>
 <script>
   (function () {
     function fmt(epoch) {

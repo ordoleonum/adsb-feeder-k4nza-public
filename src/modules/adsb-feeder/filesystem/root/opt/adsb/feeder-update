@@ -270,6 +270,11 @@ else
         fi
         [ -n "$K4NZA_TARGET" ] || exit_with_message "no K4NZA release found"
         echo "K4NZA release to install: $K4NZA_TARGET"
+        # back up to the NAS before an update started from the Updates page; "Go back"
+        # and the recovery page skip this: they must work even when the NAS is down
+        if [[ $LAST_ARG == "-wait" && -z "$K4NZA_WANT" && -x /opt/adsb/scripts/k4nza-pre-update-backup ]] ; then
+            /opt/adsb/scripts/k4nza-pre-update-backup feeder || exit_with_message "feeder update skipped: the backup before it failed"
+        fi
         # a checkout of another repository (or a broken one) is replaced
         if [ -d adsb-feeder-image ] && [ "$(git -C adsb-feeder-image remote get-url origin 2> /dev/null)" != "$K4NZA_REPO" ] ; then
             rm -rf adsb-feeder-image

@@ -1,4 +1,7 @@
-"""Nightly backup to a network share (a NAS) over SMB.
+"""Scheduled backup to a network share (a NAS) over SMB.
+
+Runs every 6 hours, every 12 hours, every night or once a week, and also right
+before every feeder or Pi OS update (see pre_update_* below).
 
 Each run connects to the share, writes one dated folder with the same files the
 Backup page offers for download (configuration + graphs zip, and the SkyStats
@@ -32,8 +35,18 @@ STATUS_NAME = "k4nza-nas-backup-status.json"
 
 RUN_DIR_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{6}$")
 PARTIAL_SUFFIX = ".partial"
-RETRY_SECONDS = 3600  # after a failed nightly run, try again an hour later ...
-WINDOW_HOURS = 12  # ... for up to 12 hours after the scheduled time
+RETRY_SECONDS = 3600  # after a failed scheduled run, try again an hour later ...
+WINDOW_HOURS = 12  # ... for up to 12 hours after the scheduled time (less for 6/12 hours)
+
+# how often: hours between scheduled backups
+FREQUENCIES = {"6h": 6, "12h": 12, "daily": 24, "weekly": 168}
+WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+# backup right before an update (written by the app, read by the Updates page)
+PRE_UPDATE_FILE = Path("/run/k4nza-pre-update-backup.json")
+# "Update anyway" on the Updates page: the next update skips the backup once
+UPDATE_ANYWAY_FILE = Path("/run/k4nza-update-anyway")
+UPDATE_ANYWAY_SECONDS = 1800
 
 DEFAULTS: Dict[str, Any] = {
     "enabled": False,
@@ -43,6 +56,8 @@ DEFAULTS: Dict[str, Any] = {
     "user": "",
     "password": "",
     "time": "03:00",
+    "frequency": "daily",
+    "weekday": 6,  # Sunday (Monday is 0)
     "keep": 14,
 }
 
@@ -86,6 +101,12 @@ def load_settings(config_dir) -> dict:
         settings["keep"] = int(settings["keep"])
     except (TypeError, ValueError):
         settings["keep"] = DEFAULTS["keep"]
+    try:
+        settings["weekday"] = int(settings["weekday"])
+    except (TypeError, ValueError):
+        settings["weekday"] = DEFAULTS["weekday"]
+    if settings["frequency"] not in FREQUENCIES:
+        settings["frequency"] = DEFAULTS["frequency"]
     settings["enabled"] = bool(settings["enabled"])
     return settings
 
@@ -132,6 +153,14 @@ def validate(settings: dict) -> list:
         errors.append("Enter the NAS password.")
     if not _TIME_RE.match(settings.get("time", "")):
         errors.append("Enter the backup time as HH:MM, for example 03:00.")
+    if settings.get("frequency") not in FREQUENCIES:
+        errors.append("Choose how often to back up.")
+    try:
+        weekday = int(settings.get("weekday", -1))
+    except (TypeError, ValueError):
+        weekday = -1
+    if not 0 <= weekday <= 6:
+        errors.append("Choose the day of the week for the weekly backup.")
     try:
         keep = int(settings.get("keep", 0))
     except (TypeError, ValueError):
@@ -144,22 +173,62 @@ def validate(settings: dict) -> list:
 # ---------------------------------------------------------------- scheduling
 
 
-def due(settings: dict, status: dict, now: datetime) -> Optional[str]:
-    """If a scheduled backup should run now, return the key of that night's slot.
+def describe(settings: dict) -> str:
+    """The schedule in words, for example 'every night at 03:00'."""
+    freq = settings.get("frequency", "daily")
+    at = settings.get("time", DEFAULTS["time"])
+    if freq == "6h":
+        return f"every 6 hours (starting {at})"
+    if freq == "12h":
+        return f"every 12 hours (starting {at})"
+    if freq == "weekly":
+        try:
+            day = WEEKDAYS[int(settings.get("weekday", DEFAULTS["weekday"]))]
+        except (TypeError, ValueError, IndexError):
+            day = WEEKDAYS[DEFAULTS["weekday"]]
+        return f"every {day} at {at}"
+    return f"every night at {at}"
 
-    A slot opens at the configured time and stays open for WINDOW_HOURS, so a
-    Pi that was off (or a NAS that was asleep) still gets its backup that day.
+
+def _last_slot(settings: dict, now: datetime) -> Optional[datetime]:
+    """The most recent scheduled time at or before now."""
+    m = _TIME_RE.match(settings.get("time", ""))
+    if not m:
+        return None
+    anchor = now.replace(hour=int(m.group(1)), minute=int(m.group(2)), second=0, microsecond=0)
+    freq = settings.get("frequency", "daily")
+    if freq == "weekly":
+        try:
+            weekday = int(settings.get("weekday", DEFAULTS["weekday"]))
+        except (TypeError, ValueError):
+            weekday = DEFAULTS["weekday"]
+        slot = anchor - timedelta(days=(now.weekday() - weekday) % 7)
+        if slot > now:
+            slot -= timedelta(days=7)
+        return slot
+    # 6 h / 12 h / daily: count forward from yesterday's anchor time
+    step = timedelta(hours=FREQUENCIES.get(freq, 24))
+    slot = anchor - timedelta(days=1)
+    while slot + step <= now:
+        slot += step
+    return slot
+
+
+def due(settings: dict, status: dict, now: datetime) -> Optional[str]:
+    """If a scheduled backup should run now, return the key of that slot.
+
+    A slot opens at its scheduled time and stays open for WINDOW_HOURS (one hour
+    less than the gap between backups when that is shorter), so a Pi that was
+    off (or a NAS that was asleep) still gets its backup.
     A failed attempt is retried every RETRY_SECONDS while the slot is open.
     """
     if not settings.get("enabled"):
         return None
-    m = _TIME_RE.match(settings.get("time", ""))
-    if not m:
+    slot = _last_slot(settings, now)
+    if slot is None:
         return None
-    slot = now.replace(hour=int(m.group(1)), minute=int(m.group(2)), second=0, microsecond=0)
-    if now < slot:
-        slot -= timedelta(days=1)
-    if now - slot > timedelta(hours=WINDOW_HOURS):
+    window = min(WINDOW_HOURS, FREQUENCIES.get(settings.get("frequency", "daily"), 24) - 1)
+    if now - slot > timedelta(hours=window):
         return None
     key = slot.strftime("%Y-%m-%d %H:%M")
     if status.get("done_slot") == key:
@@ -388,6 +457,46 @@ def run_backup(
     finally:
         _progress.update(running=False, step="")
         _lock.release()
+
+
+# ---------------------------------------------------------------- backup before an update
+
+
+def is_set_up(settings: dict) -> bool:
+    """True when NAS backup is switched on with usable settings."""
+    return bool(settings.get("enabled")) and not validate(settings)
+
+
+def load_pre_update() -> dict:
+    return _read_json(PRE_UPDATE_FILE)
+
+
+def save_pre_update(kind: str, ok: bool, message: str, skipped: bool = False) -> dict:
+    state = {"kind": kind, "ok": ok, "skipped": skipped, "message": message, "time": time.time()}
+    try:
+        _write_json(PRE_UPDATE_FILE, state)
+    except OSError:
+        pass
+    return state
+
+
+def allow_update_anyway(kind: str) -> None:
+    """The next update of this kind runs even if its backup fails (one time)."""
+    UPDATE_ANYWAY_FILE.write_text(kind + "\n")
+
+
+def take_update_anyway(kind: str) -> bool:
+    """Use up a fresh 'Update anyway' for this kind of update."""
+    try:
+        fresh = time.time() - UPDATE_ANYWAY_FILE.stat().st_mtime < UPDATE_ANYWAY_SECONDS
+        wanted = UPDATE_ANYWAY_FILE.read_text().strip()
+    except OSError:
+        return False
+    try:
+        UPDATE_ANYWAY_FILE.unlink()
+    except OSError:
+        pass
+    return fresh and wanted == kind
 
 
 def record_result(config_dir, ok: bool, message: str, total: int, slot: Optional[str] = None) -> dict:
