@@ -113,12 +113,16 @@
   </nav>
   {% endif %}
   <div class="k4-top-spacer"></div>
+  {#- right-hand buttons in one box, the same width as the brand on computers,
+      so the menu sits in the middle of the window (k4nza.css) -#}
+  <div class="k4-top-end">
   {% if base_ok and not nonadsb %}
   <a id="k4-status-pill" class="k4-pill" href="{{ mapurl }}" target="_blank" rel="noopener" title="Messages per second your radio is decoding (opens the live map)">
     <span class="k4-dot"></span><span id="k4-status-text">checking&hellip;</span><span class="k4-pill-unit">msg/s</span>
   </a>
   {% endif %}
   <button class="k4-iconbtn" type="button" id="k4-theme-toggle" title="Switch light / dark mode" aria-label="Switch light or dark mode"><span class="k4-show-light">{{ icon('moon') }}</span><span class="k4-show-dark">{{ icon('sun') }}</span></button>
+  </div>
   {# elements the stock scripts still reference #}
   <span id="kofi-navbar-button" class="d-none"></span>
 </header>

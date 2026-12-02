@@ -8,6 +8,9 @@ The feeder's **Updates** page shows the newest entry as "What's new".
 **Menus**
 - **Graphs** moved from the top menu bar into the **System** menu, right under Management (also in
   the phone menu). The top bar is now Overview, Live map, SkyStats, Setup and System.
+- The feeder's and SkyStats' top bars now match on computers: your station name at the left
+  edge, the menu in the middle of the window, the buttons at the right edge. SkyStats' bar now
+  runs the full width like the feeder's. Phones are unchanged.
 
 **Notable events**
 - The firsts say what kind they are: **First type**, **First airline** and **First country**

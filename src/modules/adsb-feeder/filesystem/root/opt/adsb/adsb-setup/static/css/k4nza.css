@@ -1065,6 +1065,23 @@ a.k4-highlight-link:focus-visible { outline: 2px solid var(--k4-accent); outline
   .k4-tn { padding: 0 0.55rem; }
 }
 
+/* -42: the right-hand buttons as one box. Computers: three columns - the
+   station name at the left edge, the menu in the middle of the window, the
+   buttons at the right edge (SkyStats' header matches). The side columns are
+   equal unless the name needs more room; then the menu moves right just
+   enough, and the name is never cut. */
+.k4-top-end { display: flex; align-items: center; column-gap: inherit; flex-shrink: 0; }
+@media (min-width: 992px) {
+  #k4-topbar {
+    display: grid;
+    grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+  }
+  #k4-topbar .k4-brand { grid-column: 1; justify-self: start; }
+  #k4-topnav { grid-column: 2; }
+  #k4-topbar .k4-top-spacer { display: none; }
+  #k4-topbar .k4-top-end { grid-column: 3; justify-self: end; }
+}
+
 /* Home: "Turn on SkyStats" card (shown only while SkyStats is off) */
 .k4-sky-off-list { margin: 0 0 1rem; padding-left: 1.2rem; columns: 2 17rem; column-gap: 2rem; }
 .k4-sky-off-list li { margin-bottom: 0.2rem; break-inside: avoid; }
