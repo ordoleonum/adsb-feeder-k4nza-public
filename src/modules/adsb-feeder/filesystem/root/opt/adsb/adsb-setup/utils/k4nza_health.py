@@ -71,11 +71,14 @@ def disk_errors(path: str = "/", sys_ext4: Path = Path("/sys/fs/ext4")) -> dict:
     on the card itself until a disk check repairs it). Errors here mean the card is
     returning damaged data: a failing SD card gives this warning before the Pi
     stops booting."""
+    unknown = {"count": None, "first_epoch": None, "last_epoch": None, "state": "unknown"}
     name = _root_block_name(path)
-    base = sys_ext4 / name if name else None
-    count = _read_int(base / "errors_count") if base else None
+    if not name:
+        return unknown
+    base = sys_ext4 / name
+    count = _read_int(base / "errors_count")
     if count is None:
-        return {"count": None, "first_epoch": None, "last_epoch": None, "state": "unknown"}
+        return unknown
     first = _read_int(base / "first_error_time") or None
     last = _read_int(base / "last_error_time") or None
     return {"count": count, "first_epoch": first, "last_epoch": last, "state": "bad" if count > 0 else "ok"}

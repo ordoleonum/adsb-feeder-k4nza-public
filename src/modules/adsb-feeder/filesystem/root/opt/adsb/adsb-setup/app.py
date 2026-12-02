@@ -5752,8 +5752,7 @@ class AdsbIm:
             if anyway in ("os", "feeder"):
                 # one update of this kind skips the backup that failed
                 k4nza_nas_backup.allow_update_anyway(anyway)
-                form = {"os_update" if anyway == "os" else "k4nza_feeder_update": "go"}
-            if "os_update" in form:
+            if "os_update" in form or anyway == "os":
                 k4nza_updates.os_forget()
                 self._system._restart.bg_run(func=self._system.os_update)
                 self._next_url_from_director = url_for("updates")
@@ -5768,7 +5767,7 @@ class AdsbIm:
                 self._system.reboot(delay=0.5)
                 self.exiting = True
                 return redirect(url_for("restarting"))
-            if "k4nza_feeder_update" in form:
+            if "k4nza_feeder_update" in form or anyway == "feeder":
                 return self.do_feeder_update("stable")
             if "k4nza_rollback" in form:
                 # go back to the release installed before the last update
