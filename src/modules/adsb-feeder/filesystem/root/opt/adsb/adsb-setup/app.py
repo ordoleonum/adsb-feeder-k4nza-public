@@ -111,6 +111,13 @@ class NoStatic(flask_logging.Filter):
 flask_logging.getLogger("werkzeug").addFilter(NoStatic())
 
 
+def restorable_name(name: str) -> bool:
+    """A name restore_get may offer: one of the three config files or one ultrafeeder/<folder>/."""
+    if name in (".env", "config.json", "custom_aggregators.csv"):
+        return True
+    return re.fullmatch(r"ultrafeeder/[A-Za-z0-9_-][A-Za-z0-9._-]*/", name) is not None
+
+
 class AdsbIm:
     def __init__(self):
         print_err("starting AdsbIm.__init__", level=4)
@@ -1277,7 +1284,7 @@ class AdsbIm:
             for name in restore_zip.namelist():
                 print_err(f"found file {name} in archive")
                 # remove files with a name that results in a path that doesn't start with our decompress path
-                if not str(os.path.normpath(os.path.join(restore_path, name))).startswith(str(restore_path)):
+                if not str(os.path.normpath(os.path.join(restore_path, name))).startswith(str(restore_path) + os.sep):
                     print_err(f"restore skipped for path breakout name: {name}")
                     continue
                 # only accept the .env file and config.json and files for ultrafeeder
@@ -1321,6 +1328,11 @@ class AdsbIm:
             print_err("timeout expired stopping docker... trying to continue...")
         for name, value in form.items():
             if value == "1":
+                # only names restore_get offered, and only ones it unpacked: a made-up
+                # name like "../../home" must never reach the move/rmtree below
+                if not restorable_name(name) or not (restore_path / name).exists():
+                    print_err(f"restore refused unexpected name: {name!r}")
+                    continue
                 print_err(f"restoring {name}")
                 dest = adsb_path / name
                 if dest.is_file():
