@@ -110,140 +110,45 @@ def check_authentication():
 
 logfile = "/run/adsb-feeder-image.log"
 theme = "auto"
-git_repo_path = "/opt/adsb-feeder-update/adsb-feeder-image"
-git_repo_url = "https://github.com/dirkhh/adsb-feeder-image"
 rollback_in_progress = False
 rollback_target_version = None
 recovery_process = None
 
+# K4NZA: releases are the k4nza-v* tags of the public repo. feeder-update keeps
+# the installed one in k4nza.version and the one before it in k4nza.version.prev,
+# and installs the release named in k4nza-update-target (else the newest one).
+# Nothing here goes online: this page must work when the main app or the
+# network is broken, and it must not slow down or write to the SD card on every
+# page load. (Kept apart from utils/k4nza_updates.py on purpose, so a broken
+# release can't break recovery as well.)
+BASE_DIR = "/opt/adsb"
+TAG_RE = re.compile(r"^k4nza-v[0-9][0-9.]*-[0-9]+$")
+FIRST_KEPT_RELEASE = 33  # older tags were removed when the public history restarted at -34
 
-def ensure_git_repo():
-    if not os.path.exists(git_repo_path):
-        print_err(f"Cloning git repo to {git_repo_path}")
-        try:
-            os.makedirs(os.path.dirname(git_repo_path), exist_ok=True)
-            subprocess.run(
-                ["git", "clone", git_repo_url, git_repo_path],
-                check=True,
-                capture_output=True,
-                timeout=120,
-            )
-        except Exception as e:
-            print_err(f"Failed to clone git repo: {e}")
-            return False
-    return True
+
+def _read(name):
+    try:
+        with open(os.path.join(BASE_DIR, name)) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
 
 
 def get_current_version():
-    version_file = "/opt/adsb/adsb.im.version"
-    try:
-        with open(version_file, "r") as f:
-            version = f.read().strip()
-            # Extract just the version tag, removing any branch info in parentheses
-            match = re.match(r"(v\d+\.\d+\.\d+(?:-beta\.\d+)?)", version)
-            if match:
-                return match.group(1)
-            return version
-    except Exception as e:
-        print_err(f"Failed to read version file: {e}")
-        return None
-
-
-def get_git_tags_and_branches():
-    tags = []
-    branches = []
-    if not ensure_git_repo():
-        return [], []
-
-    try:
-        # Fetch latest tags
-        subprocess.run(
-            ["git", "fetch", "--tags"],
-            cwd=git_repo_path,
-            capture_output=True,
-            timeout=30,
-        )
-
-        # Get all tags sorted by version
-        result = subprocess.run(
-            ["git", "tag", "--sort=-version:refname"],
-            cwd=git_repo_path,
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-
-        if result.returncode == 0:
-            tags = result.stdout.strip().split("\n")
-            # Filter tags that match our version pattern
-            version_pattern = re.compile(r"^v\d+\.\d+\.\d+(?:-beta\.\d+)?$")
-            tags = [tag for tag in tags if version_pattern.match(tag)]
-
-        # Get all remote branches
-        result = subprocess.run(
-            ["git", "branch", "-r"],
-            cwd=git_repo_path,
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-        if result.returncode == 0:
-            branches = result.stdout.strip().split("\n")
-            branches = [branch.replace("origin/", "").strip() for branch in branches if branch.strip()]
-
-        #  print_err(f"tags: {tags} branches: {branches}")
-        return tags, branches
-    except Exception as e:
-        print_err(f"Failed to get git tags and branches: {e}")
-        return tags, branches
+    v = _read("k4nza.version")
+    if TAG_RE.match(v):
+        return v
+    return _read("adsb.im.version") or None
 
 
 def get_previous_version():
-    current = get_current_version()
-    if not current:
+    """The release this feeder ran before its last update, if it can go back to it."""
+    v = _read("k4nza.version.prev")
+    if not TAG_RE.match(v) or v == get_current_version():
         return None
-
-    tags, _ = get_git_tags_and_branches()
-    if not tags:
+    if int(v.rsplit("-", 1)[1]) < FIRST_KEPT_RELEASE:
         return None
-    release_tags = [tag for tag in tags if "-beta" not in tag]
-    #  print_err(f"tags: {tags} release_tags: {release_tags} current: {current}")
-    is_beta = "-beta" in current
-
-    # Find current version in tags list
-    try:
-        current_index = tags.index(current)
-    except ValueError:
-        # Current version not in tags, use first release tag as fallback
-        return release_tags[0] if release_tags else None
-
-    # Look for the previous appropriate version
-    if is_beta:
-        # Extract beta number from current version (e.g., v3.0.6-beta.3 -> 3)
-        beta_match = re.search(r"-beta\.(\d+)$", current)
-        beta_num = int(beta_match.group(1)) if beta_match else 1
-
-        if beta_num == 1:
-            # For beta.1, find the previous release (non-beta) version
-            for tag in tags[current_index + 1 :]:
-                if "-beta" not in tag:
-                    return tag
-            return None
-        else:
-            # For beta.2+, find the previous beta (beta.N-1)
-            if current_index + 1 < len(tags):
-                return tags[current_index + 1]
-            return None
-    else:
-        # For release, find the previous release tag (no -beta)
-        try:
-            release_index = release_tags.index(current)
-            if release_index + 1 < len(release_tags):
-                return release_tags[release_index + 1]
-        except ValueError:
-            pass
-
-    return None
+    return v
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -302,6 +207,7 @@ def stream_log():
 
 
 def start_recovery(target_version):
+    """target_version: a k4nza-v* release, or None for the newest one."""
     global rollback_in_progress, rollback_target_version, recovery_process
 
     if os.path.exists("/opt/adsb/adsb.im.secure_image"):
@@ -310,15 +216,26 @@ def start_recovery(target_version):
     if rollback_in_progress:
         return (False, "Recovery already in progress")
 
-    print_err(f"Starting recovery to version {target_version}")
+    if target_version is not None and not TAG_RE.match(target_version):
+        return (False, f"{target_version} is not a K4NZA release")
+
+    print_err(f"Starting recovery to version {target_version or 'the newest release'}")
     try:
+        # feeder-update reads the release to install from this file (it ignores
+        # its arguments on K4NZA); no file means the newest release
+        target_file = os.path.join(BASE_DIR, "k4nza-update-target")
+        if target_version:
+            with open(target_file, "w") as f:
+                f.write(target_version + "\n")
+        elif os.path.exists(target_file):
+            os.remove(target_file)
+
         # Mark rollback as in progress
         rollback_in_progress = True
-        rollback_target_version = target_version
+        rollback_target_version = target_version or "the newest release"
 
-        # Execute feeder-update with the target version
         recovery_process = subprocess.Popen(
-            ["/opt/adsb/feeder-update", target_version],
+            ["/opt/adsb/feeder-update"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
@@ -370,21 +287,13 @@ def rollback():
     return redirect("/")
 
 
-@app.route("/recover-to/<tagorbranch>")
-def recover_to_tag(tagorbranch):
-    tags, branches = get_git_tags_and_branches()
-    if tagorbranch not in tags and tagorbranch not in branches:
-        print_err(f"{tagorbranch} is not a valid tag or branch")
-        return f"{tagorbranch} is not a valid tag or branch", 400
-
-    # Validate tag format
-    version_pattern = re.compile(r"^v\d+\.\d+\.\d+(?:-beta\.\d+)?$")
-    if not version_pattern.match(tagorbranch):
-        tagorbranch = f"origin/{tagorbranch}"
-
-    success, error = start_recovery(tagorbranch)
+@app.route("/recover-to/<target>")
+def recover_to_tag(target):
+    # "latest" = the newest release; otherwise one k4nza-v* release (feeder-update
+    # checks that it still exists on GitHub)
+    success, error = start_recovery(None if target == "latest" else target)
     if not success:
-        return f"Failed to start recovery: {error}", 500
+        return f"Failed to start recovery: {error}", 400
 
     return redirect("/")
 

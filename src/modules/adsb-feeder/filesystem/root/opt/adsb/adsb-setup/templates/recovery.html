@@ -25,7 +25,7 @@
   {% endif %}
   <link rel="shortcut icon" href="/static/favicon.ico" />
   <link rel="stylesheet" href="/static/css/style.css" />
-<title>ADS-B Feeder System Recovery</title>
+<title>K4NZA Feeder Recovery</title>
 </head>
 
 <body>
@@ -33,7 +33,7 @@
     <img src="/static/images/adsbim-background-transparent-4k.png" alt="">
   </div>
   <div class="container pt-5 mt-3">
-    <h1>ADS-B Feeder System Recovery</h1>
+    <h1>K4NZA Feeder Recovery</h1>
 
     {% if rollback_in_progress %}
     <div class="alert alert-info my-3 w-75" role="alert">
@@ -41,30 +41,43 @@
         <div class="spinner-border spinner-border-sm me-2" role="status">
           <span class="visually-hidden">Loading...</span>
         </div>
-        Recovering to version {{ rollback_target_version }}
+        Installing {{ rollback_target_version }}
       </h5>
       <p class="mb-0">
-        Please wait while the system rolls back. This may take several minutes.
+        Please wait: this takes a few minutes. The log below shows how far it got.
       </p>
-    </div>
-    {% elif previous_version %}
-    <div class="alert alert-warning my-3 w-75" role="alert">
-      <h5 class="alert-heading">System Recovery</h5>
-      <p class="mb-2">
-        Current version: <strong>{{ current_version or 'Unknown' }}</strong>
-      </p>
-      <p class="mb-3">
-        If you are experiencing issues with the current version, you can roll back to the previous stable version.
-      </p>
-      <a href="/rollback" class="btn btn-danger" onclick="return confirm('Roll back to version {{ previous_version }}? This will restart the system.');">
-        Roll back to {{ previous_version }}
-      </a>
     </div>
     {% else %}
-    <div class="alert alert-info my-3" role="alert">
-      Current version: <strong>{{ current_version or 'Unknown' }}</strong>
-      <br />
-      <small class="text-muted">Previous version information not available</small>
+    <div class="alert alert-warning my-3" role="alert">
+      <h5 class="alert-heading">Put the feeder software back in order</h5>
+      <p class="mb-2">
+        Installed release: <strong>{{ current_version or 'Unknown' }}</strong>
+      </p>
+      <p class="mb-3">
+        Use this when the feeder's own pages don't open or an update went wrong. Your settings
+        and SkyStats data are kept. The feeder needs internet access, and it takes a few minutes.
+      </p>
+      <div class="d-flex flex-wrap gap-2">
+        {% if previous_version %}
+        <a href="/rollback" class="btn btn-danger"
+           onclick="return confirm('Go back to {{ previous_version }}? The feeder restarts when it is done.');">
+          Go back to {{ previous_version }}
+        </a>
+        {% endif %}
+        {% if current_version and current_version.startswith('k4nza-v') %}
+        <a href="/recover-to/{{ current_version }}" class="btn btn-warning"
+           onclick="return confirm('Install {{ current_version }} again? The feeder restarts when it is done.');">
+          Reinstall {{ current_version }}
+        </a>
+        {% endif %}
+        <a href="/recover-to/latest" class="btn btn-secondary"
+           onclick="return confirm('Install the newest release? The feeder restarts when it is done.');">
+          Install the newest release
+        </a>
+      </div>
+      {% if not previous_version %}
+      <p class="mt-3 mb-0 small">No earlier release to go back to (there is one after the next update).</p>
+      {% endif %}
     </div>
     {% endif %}
 
