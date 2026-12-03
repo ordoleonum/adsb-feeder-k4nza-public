@@ -80,7 +80,7 @@ jobs:
       run: |
         cd repository/src
         ../../CustomPiOS/src/update-custompios-paths
-        mkdir -p image image-armbian image-dietpi
+        mkdir -p image
 
     - name: Download base Raspberry Pi OS image
       run: |
