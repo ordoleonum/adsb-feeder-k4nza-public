@@ -4,6 +4,15 @@
 # log to /run/adsb-feeder-image.log
 exec &>> /run/adsb-feeder-image.log
 
+# K4NZA: one OS update at a time. The nightly check and the Updates page button
+# can start one together; the second one stops here, before it touches the
+# marker below (it used to delete it while the first was still running).
+exec 9> /run/k4nza-os-update.lock
+if ! flock -n 9 ; then
+    echo "$(date -u +"%FT%T.%3NZ") OS update already running, not starting a second one"
+    exit 0
+fi
+
 # K4NZA: tells the Updates page an OS update is running, also when it runs from
 # the nightly update check (which isn't the adsb-feeder-update-os unit)
 echo $$ > /run/k4nza-os-update.running
