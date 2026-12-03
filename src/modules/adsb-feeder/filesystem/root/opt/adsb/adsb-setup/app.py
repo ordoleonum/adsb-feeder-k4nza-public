@@ -5502,6 +5502,7 @@ class AdsbIm:
         return {
             "sd": k4nza_health.sd_usage("/"),
             "sd_errors": k4nza_health.disk_errors("/"),
+            "writes": k4nza_health.disk_writes("/"),
             "skystats": skystats,
             "power": k4nza_health.power_status(
                 k4nza_health.read_throttled(),

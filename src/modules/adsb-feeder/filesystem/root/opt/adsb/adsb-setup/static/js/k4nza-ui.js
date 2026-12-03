@@ -245,6 +245,21 @@
           }
         }
 
+        const wr = h.writes || {};
+        if (wr.bytes_per_day !== null && wr.bytes_per_day !== undefined) {
+          const sdCard = (wr.device || "").startsWith("mmcblk");
+          const what = sdCard ? "SD card" : "disk";
+          const tile = $id("k4-t-wr");
+          if (tile && !sdCard) tile.querySelector(".k4-tile-label").textContent = "Disk writes";
+          const over = wr.hours >= 24 ? "the last day" : `the last ${Math.max(1, Math.round(wr.hours))} hour(s)`;
+          let tip = `Written to the ${what}: about ${fmtBytes(wr.bytes_per_day)} a day (measured over ${over}). ` +
+            "Less is better for the card's life; logs and history stay in memory where they can";
+          if (wr.state === "warn") tip += ". This is unusually high: an update, a big SkyStats clean-up or an app writing a lot";
+          setHealth("k4-t-wr", fmtBytes(wr.bytes_per_day) + "/day", wr.state === "warn" ? "warn" : "good", tip);
+        } else if (wr.state === "measuring") {
+          setHealth("k4-t-wr", "…", "", "Writes to the card per day: shown about an hour after a restart");
+        }
+
         const db = h.skystats || {};
         if (db.bytes !== null && db.bytes !== undefined) {
           let tip = `SkyStats history: ${fmtBytes(db.bytes)}`;

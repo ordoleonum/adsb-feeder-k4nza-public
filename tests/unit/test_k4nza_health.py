@@ -93,3 +93,51 @@ def test_disk_errors_unknown_when_not_ext4(tmp_path, monkeypatch):
     assert k4nza_health.disk_errors("/", tmp_path)["state"] == "unknown"
     monkeypatch.setattr(k4nza_health, "_root_block_name", lambda path="/": None)
     assert k4nza_health.disk_errors("/", tmp_path)["state"] == "unknown"
+
+
+MB = 1024**2
+
+
+def _writes(written, now, uptime=None):
+    return k4nza_health.disk_writes(written=written, now=now, uptime=uptime, device="mmcblk0")
+
+
+def test_disk_writes_since_boot_until_an_hour_of_samples():
+    k4nza_health._write_samples.clear()
+    # just started: nothing to say yet
+    assert _writes(10 * MB, now=100.0, uptime=600)["state"] == "measuring"
+    k4nza_health._write_samples.clear()
+    # app just started but the Pi has been up 2 days: average since boot
+    w = _writes(600 * MB, now=100.0, uptime=2 * 86400)
+    assert w["bytes_per_day"] == 300 * MB and w["hours"] == 24 and w["state"] == "ok"
+
+
+def test_disk_writes_over_the_last_day():
+    k4nza_health._write_samples.clear()
+    t = 1000.0
+    for hour in range(0, 31):
+        # 10 MB an hour for the first 6 hours, then 2 MB an hour
+        written = 60 * MB + (hour - 6) * 2 * MB if hour > 6 else hour * 10 * MB
+        w = _writes(written, now=t + hour * 3600, uptime=10 * 86400)
+    # only the last 24 hours count: 2 MB/h -> 48 MB a day
+    assert abs(w["bytes_per_day"] - 48 * MB) < MB
+    assert w["hours"] == 24
+    # samples stay few (one per 5 minutes at most, about a day's worth)
+    assert len(k4nza_health._write_samples) <= 30
+
+
+def test_disk_writes_warn_and_reboot():
+    k4nza_health._write_samples.clear()
+    _writes(0, now=0.0, uptime=7200)
+    w = _writes(int(0.5 * 1024**3), now=3600.0)  # 0.5 GB in an hour = 12 GB a day
+    assert w["state"] == "warn"
+    # counter went down: the Pi restarted, measuring starts over
+    assert _writes(5 * MB, now=7200.0, uptime=300)["state"] == "measuring"
+
+
+def test_bytes_written_from_the_stat_file(tmp_path):
+    stat = tmp_path / "stat"
+    stat.write_text("  4785  1010  311838  1503   9120  8200  1048576  31470  0  9030  33020\n")
+    assert k4nza_health.read_bytes_written(stat) == 1048576 * 512
+    assert k4nza_health.read_bytes_written(tmp_path / "missing") is None
+    assert k4nza_health.read_bytes_written(None) is None

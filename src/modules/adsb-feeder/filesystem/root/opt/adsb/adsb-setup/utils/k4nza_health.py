@@ -84,6 +84,95 @@ def disk_errors(path: str = "/", sys_ext4: Path = Path("/sys/fs/ext4")) -> dict:
     return {"count": count, "first_epoch": first, "last_epoch": last, "state": "bad" if count > 0 else "ok"}
 
 
+WRITES_WINDOW = 24 * 3600  # measure over the last day when the app has run that long
+WRITES_MIN_SECONDS = 3600  # under an hour of data says little
+WRITES_SAMPLE_SECONDS = 300
+WRITES_WARN_PER_DAY = 4 * 1024**3  # far above normal: something is writing a lot
+_writes_lock = threading.Lock()
+_write_samples: list = []  # (monotonic seconds, bytes written); in memory only, never on the card
+
+
+def _disk_stat_file(path: str = "/") -> Optional[Path]:
+    """/sys/.../stat of the whole drive holding path (mmcblk0, sda, nvme0n1)."""
+    name = _root_block_name(path)
+    if not name:
+        return None
+    dev = Path("/sys/class/block") / name
+    try:
+        real = dev.resolve()
+    except OSError:
+        return None
+    if (real / "partition").exists():
+        real = real.parent
+    return real / "stat"
+
+
+def read_bytes_written(stat_file: Optional[Path]) -> Optional[int]:
+    """Bytes written to the drive since boot (field 7 of the block stat file
+    counts 512-byte sectors, whatever the drive's real sector size)."""
+    if stat_file is None:
+        return None
+    try:
+        return int(stat_file.read_text().split()[6]) * 512
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _uptime() -> Optional[float]:
+    try:
+        return float(Path("/proc/uptime").read_text().split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def disk_writes(
+    path: str = "/",
+    written: Optional[int] = None,
+    now: Optional[float] = None,
+    uptime: Optional[float] = None,
+    device: Optional[str] = None,
+) -> dict:
+    """How much the feeder writes to its boot drive per day: over the last day
+    (or as long as this app has been running), else the average since boot.
+    Reading the counter costs nothing and nothing is saved to the card."""
+    stat_file = None
+    if written is None or device is None:
+        stat_file = _disk_stat_file(path)
+    if device is None:
+        device = stat_file.parent.name if stat_file is not None else ""
+    if written is None:
+        written = read_bytes_written(stat_file)
+    now = time.monotonic() if now is None else now
+    unknown = {"device": device, "bytes_per_day": None, "hours": None, "state": "unknown"}
+    if written is None:
+        return unknown
+    with _writes_lock:
+        # a smaller counter means a new boot: start over
+        if _write_samples and written < _write_samples[-1][1]:
+            _write_samples.clear()
+        if not _write_samples or now - _write_samples[-1][0] >= WRITES_SAMPLE_SECONDS:
+            _write_samples.append((now, written))
+        # keep the newest sample that is at least a day old as the starting point
+        while len(_write_samples) > 1 and _write_samples[1][0] <= now - WRITES_WINDOW:
+            del _write_samples[0]
+        t0, w0 = _write_samples[0]
+    span = now - t0
+    if span >= WRITES_MIN_SECONDS:
+        per_day = (written - w0) * 86400 / span
+    else:
+        uptime = _uptime() if uptime is None else uptime
+        if not uptime or uptime < WRITES_MIN_SECONDS:
+            return dict(unknown, state="measuring")
+        span = uptime
+        per_day = written * 86400 / uptime
+    return {
+        "device": device,
+        "bytes_per_day": int(per_day),
+        "hours": round(min(span, WRITES_WINDOW) / 3600, 1),
+        "state": "warn" if per_day > WRITES_WARN_PER_DAY else "ok",
+    }
+
+
 def folder_size(path: Path) -> int:
     total = 0
     for root, _dirs, files in os.walk(path, onerror=lambda e: None):
