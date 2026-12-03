@@ -3,6 +3,46 @@
 What changed in each K4NZA ADS-B Feeder release. The newest release is at the top.
 The feeder's **Updates** page shows the newest entry as "What's new".
 
+## v3.0.15-44 (unreleased)
+
+**Security**
+- Other websites open in your browser can no longer read the feeder's aggregator keys or its
+  exact location (the settings pages a stage 2 feeder reads no longer allow that).
+- With the login turned on, the feeder's `/api` pages need the login too, except the few the
+  live map and the update itself use.
+- Restoring a backup only touches the files the restore page offered; a made-up file name can no
+  longer make it delete other folders.
+
+**Updates and recovery**
+- The recovery page (port 1089) works with K4NZA releases: **Go back** to the previous release,
+  **Reinstall** the installed one, or **Install the newest release**. Opening the page no longer
+  goes online or writes to the SD card.
+- An update stops before changing anything when the SD card has under 500 MB free, and says so.
+- After copying the new files, the update makes sure they are on the card before it says
+  "complete", so a power cut right after an update can't leave empty files.
+- Updates install the published release the Updates page shows, not a newer tag whose build is
+  still running.
+- A release only counts as installed once its containers are running; if they didn't start, the
+  Updates page offers the same release again.
+- An update can no longer empty `config.json` (all settings) if a small step in it fails.
+- Two OS updates can't run at once (the nightly one and the button); the second one doesn't start.
+
+**SD card**
+- New **Card writes** tile in Station health: how much is written to the card per day.
+- If the setup app keeps crashing, its log is saved at most every 10 minutes instead of a new
+  file every few seconds.
+- When the router is down for a long time, the feeder reboots at most 3 times a day, then only
+  restarts its network (it used to reboot every 12 minutes for the whole outage).
+
+**SkyStats**
+- An aircraft's highest altitude (and the day's "Highest" card) only counts readings that agree
+  twice in a row, so a single garbled altitude no longer becomes a record.
+
+**Other**
+- Map settings asks before erasing the range outline.
+- Cleanup: unused files (about 1.6 MB less per update), the build variants this image never uses,
+  and leftover adsb.im code that never ran on K4NZA.
+
 ## v3.0.15-43 (2026-12-01)
 
 **Fixes**
