@@ -30,7 +30,7 @@ else
     PARENTPROC="process $PARENTPID (appears already gone)"
 fi
 
-echo "$(date -u +"%FT%T.%3NZ") $$: $PARENTPROC called docker-compose-adsb $@"
+echo "$(date -u +"%FT%T.%3NZ") $$: $PARENTPROC called docker-compose-adsb $*"
 
 
 lockFile="/opt/adsb/docker-starting.lock"
@@ -75,7 +75,7 @@ if grep -q "_IS_BASE_CONFIG_FINISHED=True" /opt/adsb/config/.env 2> /dev/null ; 
         echo "$(date -u +"%FT%T.%3NZ") inject user env"
         python3 /opt/adsb/scripts/inject-env.py .env.user *.yml
     fi
-    echo "$(date -u +"%FT%T.%3NZ") $docker_compose ${COMPOSE_FILES[@]} $@"
+    echo "$(date -u +"%FT%T.%3NZ") $docker_compose ${COMPOSE_FILES[*]} $*"
     success="false"
     # third time's a charm
     for i in {1..3}; do

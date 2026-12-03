@@ -39,7 +39,7 @@ function test_network() {
 
     # wait returns zero for a specific backgrounded pid when the exit status for that pid was zero
     # this also works for pids that have already exited when wait is called
-    for pid in ${pids[@]}; do
+    for pid in "${pids[@]}"; do
         if wait $pid; then
             return 0
         fi

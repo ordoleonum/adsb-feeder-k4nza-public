@@ -24,7 +24,7 @@ if ! grep -q "$host_name" /etc/hosts ; then
 fi
 
 names=("${host_name}.local" "${host_name_no_dash}.local" "adsb-feeder.local")
-echo "set up mDNS aliases: ${names[@]}"
+echo "set up mDNS aliases: ${names[*]}"
 service_names=()
 for name in "${names[@]}"; do
     service_name="adsb-avahi-alias@${name}.service"

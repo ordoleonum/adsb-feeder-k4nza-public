@@ -450,7 +450,7 @@ check_missing
 
 if [[ ${#missing[@]} -gt 0 ]] ; then
     # let's try to install it
-    echo "newer versions of the adsb.im ADS-B Feeder Image require these packages: ${missing[@]} - trying to install"
+    echo "newer versions of the adsb.im ADS-B Feeder Image require these packages: ${missing[*]} - trying to install"
     grep -i fedora /etc/os-release &> /dev/null && dnf install -y "${missing[@]}"
     grep -i centos /etc/os-release &> /dev/null && dnf install -y "${missing[@]}"
     grep -i suse /etc/os-release &> /dev/null && zypper install -y "${missing[@]}"
@@ -460,7 +460,7 @@ if [[ ${#missing[@]} -gt 0 ]] ; then
     missing=()
     check_missing
     if [[ ${#missing[@]} -gt 0 ]] ; then
-        echo "cannot install these packages: "${missing[@]}" - please contact the adsb.im maintainer"
+        echo "cannot install these packages: ${missing[*]}"
         exit 1
     fi
 fi

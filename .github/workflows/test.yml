@@ -88,3 +88,21 @@ jobs:
     - name: Run mypy
       run: |
         uv run mypy src/modules/adsb-feeder/filesystem/root/opt/adsb/adsb-setup/ --ignore-missing-imports
+
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Run shellcheck
+      # shellcheck comes with GitHub's Ubuntu runners. Real errors fail the
+      # build; the style warnings in the stock adsb.im scripts are left alone.
+      run: |
+        git ls-files | while read -r f; do
+          case "$f" in
+            *.sh) echo "$f" ;;
+            *) head -n1 "$f" 2> /dev/null | grep -qE '^#!.*\b(bash|sh)\b' && echo "$f" ;;
+          esac
+        done | sort -u > "$RUNNER_TEMP/shell-scripts.txt"
+        echo "$(wc -l < "$RUNNER_TEMP/shell-scripts.txt") shell scripts"
+        xargs -a "$RUNNER_TEMP/shell-scripts.txt" -d '\n' shellcheck --severity=error
