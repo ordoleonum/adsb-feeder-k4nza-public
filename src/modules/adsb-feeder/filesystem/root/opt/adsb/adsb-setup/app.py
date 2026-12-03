@@ -1,8 +1,6 @@
-import base64
 import copy
 import filecmp
 import gzip
-import ipaddress
 import json
 import math
 import os
@@ -10,7 +8,6 @@ import os.path
 import pathlib
 import pickle
 import platform
-import random
 import re
 import secrets
 import shlex
@@ -33,8 +30,6 @@ from uuid import uuid4
 from zlib import compress
 
 import requests
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from flask import (
     Flask,
     Response,
@@ -123,11 +118,6 @@ class AdsbIm:
         print_err("starting AdsbIm.__init__", level=4)
         self._d = Data()
         os_flag_file = self._d.data_path / "os.adsb.feeder.image"
-        if os_flag_file.exists():
-            # this is an image, are we supposed to use the staging server for testing?
-            if pathlib.Path("/boot/usestaging").exists() or pathlib.Path("/boot/firmware/usestaging").exists():
-                print_err("Using the staging infrastructure as backend")
-                self._d.adsbim_api_url = "https://staging.adsb.im/api"
         self._system = System(data=self._d)
         self.app = Flask(__name__)
         # Initialize authentication system (with persistent secret key)
@@ -156,7 +146,6 @@ class AdsbIm:
         self._provisional_password = ""
         self.local_address = ""
         self.local_dev = ""
-        self._global_name_update_lock = threading.Lock()
 
         # Add authentication check before each request
         @self.app.before_request
@@ -284,9 +273,6 @@ class AdsbIm:
         # delay first dns check by at least 30 seconds to avoid unnecessary error after boot
         self.next_dns_check = time.time() + 30
 
-        # force global name update at a random point 2 min to 12h after startup
-        self.next_global_name_update = time.time() + random.randint(2 * 60, 12 * 3600)
-
         self.undervoltage_epoch = 0.0
 
         self._current_site_name = None
@@ -348,7 +334,6 @@ class AdsbIm:
         self.agg_matrix = None
         self.agg_structure = []
         self.last_cache_agg_status = 0.0
-        self.ci = False
         self.cache_agg_status_lock = threading.Lock()
         self.miscLock = threading.Lock()
         self.last_aggregator_debug_print = None
@@ -2717,220 +2702,6 @@ class AdsbIm:
             return "0"
         return gain
 
-    def _update_global_name_worker(self, force_update):
-        """Background worker thread for global name update."""
-
-        # Check if another update is already in progress
-        if not self._global_name_update_lock.acquire(blocking=False):
-            print_err("Global name update already in progress, skipping")
-            return
-
-        try:
-            self._update_global_name_locked(force_update)
-
-        finally:
-            # Always release the lock, even if there was an error or timeout
-            self._global_name_update_lock.release()
-
-    def _update_global_name_locked(self, force_update):
-        print_err(f"update_global: _update_global_name_locked()", level=8)
-
-        def is_rfc1918_private_ip(ip_str: str) -> bool:
-            try:
-                ip = ipaddress.IPv4Address(ip_str)
-                return ip.is_private
-            except (ipaddress.AddressValueError, ValueError):
-                return False
-
-        site_name = str(self._d.env_by_tags("site_name").list_get(0))
-        if site_name == "":
-            # we don't have a site name, yet - call it "firstboot"
-            site_name = "firstboot"
-        if self.local_address == "":
-            self.update_net_dev(from_update=True)
-        if self.local_address == "":
-            print_err("failed to get local address for update_global_name()... bailing")
-            return
-        if not is_rfc1918_private_ip(self.local_address):
-            print_err(f"don't attempt to get a global name for a non-local address {self.local_address}")
-            return
-
-        fqdn = self._d.env_by_tags("fqdn").value
-        # did the user change the site name? if yes, they need a new fqdn
-        used_site_name = self._d.env_by_tags("fqdn_used_site_name").value
-        if site_name != used_site_name:
-            print_err(f"FQDN ({fqdn}) reset due site name change: {used_site_name} -> {site_name}")
-            fqdn = ""
-            self._d.env_by_tags("fqdn").value = ""
-
-        # check if the record exists and matches
-        print_err(f"update_global: check if the record exists and matches", level=8)
-        lookup_match = False
-        if fqdn != "":
-            try:
-                # Use DNS-over-HTTPS to bypass local DNS rebind protection which may
-                # filter RFC1918 addresses returned by external DNS queries
-                doh_response = requests.get(
-                    f"https://dns.google/resolve?name={fqdn}&type=A",
-                    timeout=5,
-                    headers={"accept": "application/dns-json"},
-                )
-                doh_data = doh_response.json()
-                if doh_data.get("Status") == 0 and doh_data.get("Answer"):
-                    ip_address = doh_data["Answer"][0]["data"]
-                    print_err(f"DoH lookup {ip_address} / local_address {self.local_address}", level=8)
-                    lookup_match = ip_address == self.local_address
-            except Exception:
-                # DNS lookup failed - host doesn't exist or other DNS error - let's try the update
-                pass
-
-        print_err(f"update_global: check_ip()", level=8)
-        ext_ip = self._system.check_ip()
-        fqdn_ip = self._d.env_by_tags("fqdn_ip").value
-        if ext_ip is None:
-            print_err(f"update_global: can't update, external IP not known", level=8)
-            return
-        if not (
-            fqdn == ""
-            or not lookup_match
-            or fqdn_ip != self.local_address
-            or (ext_ip is not None and ext_ip != self._d.env_by_tags("fqdn_ext_ip").value)
-            or force_update
-            or self._d.env_by_tags("fqdn_cert_state").value == "initiated"
-        ):
-            print_err(f"update_global: no update needed", level=8)
-            return
-
-        url = f"{self._d.adsbim_api_url}/0/globalname"
-        challenge_response = None
-        if fqdn != "":
-            print_err(f"update_global: get challenge_json", level=8)
-            challenge_json, status_code = generic_get_json(f"{url}?fqdn={fqdn}")
-            if status_code == 200 and isinstance(challenge_json, Dict):
-                challenge = challenge_json.get("challenge", "")
-                # now encrypt the challenge with the private key in /opt/adsb/certs/feeder.key
-                print_err(f"update_global: encrypting challenge", level=8)
-                try:
-                    # Decode the base64-encoded challenge
-                    challenge_bytes = base64.b64decode(challenge)
-
-                    # Load the private key
-                    with open("/opt/adsb/certs/feeder.key", "rb") as key_file:
-                        loaded_key = serialization.load_pem_private_key(key_file.read(), password=None)
-
-                    # Ensure it's an RSA private key
-                    if not isinstance(loaded_key, rsa.RSAPrivateKey):
-                        raise ValueError("Private key is not an RSA key")
-
-                    # Sign the challenge with the private key
-                    signature = loaded_key.sign(challenge_bytes, padding.PKCS1v15(), hashes.SHA256())
-
-                    # Base64-encode the signature
-                    challenge_response = base64.b64encode(signature).decode("utf-8")
-                except Exception as e:
-                    print_err(f"Error signing challenge: {e}")
-
-        data = {
-            "site_name": site_name,
-            "ip_address": self.local_address,
-            "fqdn": fqdn,
-        }
-
-        print_err(
-            f"Global name update started in background thread fqdn={fqdn}, lookup_match={lookup_match}, "
-            f"fqdn_ip={fqdn_ip}, local={self.local_address}, "
-            f"ext_ip={ext_ip}, fqdn_ext_ip={self._d.env_by_tags('fqdn_ext_ip').value}, "
-            f"force_update={force_update}, fqdn_cert_state={self._d.env_by_tags('fqdn_cert_state').value}"
-        )
-
-        if challenge_response:
-            data["challenge_response"] = challenge_response
-        else:
-            # if we weren't able to complete the challenge, we won't be able to successfully
-            # update the existing fqdn - so let's just get a new one
-            data["fqdn"] = ""
-
-        # This API call used to take a long time - these days it usually doesn't, but
-        # just in case...
-        global_name, status_code = generic_get_json(url, data=json.dumps(data), timeout=300.0)
-        if status_code != 200:
-            print_err(f"error retrieving global name: {status_code} {global_name}")
-            return
-
-        if not global_name or not isinstance(global_name, Dict):
-            if site_name == "firstboot":
-                print_err("sent firstboot ping")
-            else:
-                print_err(f"unexpected return value for global name: {global_name}")
-            return
-
-        print_err(f"Received global_name data {global_name}")
-        fqdn = global_name.get("fqdn", "")
-        if fqdn == "":
-            return
-
-        # Update environment values
-        self._d.env_by_tags("fqdn").value = fqdn
-        self._d.env_by_tags("fqdn_ip").value = self.local_address
-        self._d.env_by_tags("fqdn_ext_ip").value = ext_ip
-        self._d.env_by_tags("fqdn_used_site_name").value = data["site_name"]
-
-        # Save certificate, private key, and chain to files
-        cert_dir = "/opt/adsb/certs"
-        os.makedirs(cert_dir, mode=0o755, exist_ok=True)
-
-        # Write certificate
-        cert_pem = global_name.get("certificate", "")
-        if cert_pem:
-            cert_path = os.path.join(cert_dir, "feeder.cert")
-            with open(cert_path, "w") as f:
-                f.write(cert_pem)
-            os.chmod(cert_path, 0o644)
-
-        # Write private key with restrictive permissions
-        key_pem = global_name.get("private_key", "")
-        if key_pem:
-            key_path = os.path.join(cert_dir, "feeder.key")
-            with open(key_path, "w") as f:
-                f.write(key_pem)
-            os.chmod(key_path, 0o600)
-
-        # Write certificate chain
-        chain_pem = global_name.get("chain", "")
-        if chain_pem:
-            chain_path = os.path.join(cert_dir, "feeder.chain")
-            with open(chain_path, "w") as f:
-                f.write(chain_pem)
-            os.chmod(chain_path, 0o644)
-        action = global_name.get("action", "")
-        if action == "initiated":
-            print_err(f"Received temporary certificate for {fqdn}")
-            self._d.env_by_tags("fqdn_cert_state").value = "initiated"
-
-        elif action == "created" or action == "updated":
-            print_err(f"Successfully updated certificates for {fqdn}")
-            self._d.env_by_tags("fqdn_cert_state").value = "created"
-        elif action == "updated_dns":
-            print_err(f"Successfully updated global DNS for {fqdn}")
-        else:
-            print_err("global name update finished, no change needed")
-
-    def update_global_name(self, force_update: bool = False):
-        # no my.adsb.im registration - the feeder is reached at
-        # http://adsb-feeder.local/ instead, so the Pi doesn't report its
-        # addresses to adsb.im every few minutes / 12 hours.
-        if (pathlib.Path(get_adsb_base_dir()) / "k4nza.build").exists():
-            return
-        # Run in a background thread to avoid blocking the main application
-
-        worker_thread = threading.Thread(
-            target=self._update_global_name_worker,
-            args=(force_update,),
-            daemon=True,
-            name="global-name-update",
-        )
-        worker_thread.start()
-
     def handle_non_adsb(self):
         # if the user explicitly says they don't want ADS-B, then don't
         # assign any SDRs to ADS-B functions
@@ -4510,22 +4281,17 @@ class AdsbIm:
             # when dealing with micro feeder aggregators, we need to keep the site number
             # in mind
             tags = key.split("--")
-            old_value = ""
             if sitenum > 0 and "is_enabled" in tags:
                 print_err(f"setting up stage2 micro site number {sitenum}: {key}")
                 self._d.env_by_tags("aggregators_chosen").value = True
                 self._d.env_by_tags(tags).list_set(sitenum, is_true(value))
             else:
                 if type(e._value) == list:
-                    old_value = e.list_get(sitenum)
                     e.list_set(sitenum, value)
                 else:
-                    old_value = e.value
                     e.value = value
             if key == "site_name":
-                unique_name = self.unique_site_name(value, idx=sitenum)
-                if sitenum == 0 and old_value != unique_name:
-                    self.update_global_name(True)
+                self.unique_site_name(value, idx=sitenum)
         # done handling the input data
         # what implied settings do we have (and could we simplify them?)
 
@@ -4975,7 +4741,6 @@ class AdsbIm:
             self.plane_stats_day = start_of_day.timestamp()
             print_err("planes_seen_per_day: new day!")
             # it's a new day, store and then reset the data
-            self.ci = True
             for i in ultrafeeders:
                 self.plane_stats[i].insert(0, len(self.planes_seen_per_day[i]))
                 if len(self.plane_stats[i]) > self.plane_stats_limit:
@@ -4988,15 +4753,8 @@ class AdsbIm:
         for i in ultrafeeders:
             # using sets it's really easy to keep track of what we've seen
             self.planes_seen_per_day[i] |= self.get_current_planes(i)
-        if self.ci:
-            pv = self._d.previous_version
-            self._d.previous_version = "check-in"
-            r = self._im_status.check(True)
-            self._d.previous_version = pv
-            if r and r.get("latest_tag", "unknown") != "unknown":
-                self.ci = False
 
-    def update_net_dev(self, from_update: bool = False):
+    def update_net_dev(self):
         dev = ""
         addr = ""
         try:
@@ -5020,14 +4778,8 @@ class AdsbIm:
                 dev = result
                 addr = ""
         if result and addr:
-            # update global name DNS if IP address has changed
-            needs_update = False
-            if addr != self.local_address:
-                needs_update = True
             self.local_address = addr
             self.local_dev = dev
-            if needs_update and not from_update:
-                self.update_global_name()
         else:
             self.local_address = ""
             self.local_dev = ""
@@ -5059,20 +4811,6 @@ class AdsbIm:
                 self.next_dns_check = now + 300
             else:
                 self.next_dns_check = now + 60
-
-            # this needs to check every now and then if the external IP has changed
-            # running this every 5 min with the DNS stuff should be fine
-            self.update_global_name(False)
-
-        if now >= self.next_global_name_update:
-            # this runs first randomly 2 min to 12h after startup, then every 12h
-            self.next_global_name_update = now + 12 * 3600
-            # forced update to keep the my.adsb.im data fresh
-            self.update_global_name(True)
-        elif self._d.env_by_tags("fqdn").value == "":
-            # if there is no fqdn, this could be a fresh install or some other condition that
-            # requires we run this asap (force_update = False)
-            self.update_global_name(False)
 
         self._sdrdevices.ensure_populated()
 
@@ -5125,7 +4863,8 @@ class AdsbIm:
         self._d.env_by_tags("low_disk").value = shutil.disk_usage("/").free < 1024 * 1024 * 1024
 
         if self._d.previous_version:
-            print_err(f"sending previous version: {self._d.previous_version}")
+            # nothing is sent anywhere (ImStatus answers locally); this only
+            # clears the "just updated" marker
             self._im_status.check()
 
         self.healthcheck.check()
