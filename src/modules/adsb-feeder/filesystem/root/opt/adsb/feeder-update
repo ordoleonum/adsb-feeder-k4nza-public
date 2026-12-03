@@ -192,6 +192,45 @@ kill_wait_app() {
 
 # little silly helper functions
 exit_with_message() { echo "$1" ; exit 1 ; }
+# K4NZA: an update downloads the release, the SkyStats image and new containers,
+# then copies the whole tree over the running system; a card that fills up part
+# way leaves a mix of old and new files. Stop first, while nothing has changed.
+K4NZA_MIN_FREE_MB=500
+k4nza_check_free_space() {
+    local free
+    free=$(df -Pm / 2> /dev/null | awk 'NR==2 {print $4}')
+    [[ "$free" =~ ^[0-9]+$ ]] || return 0
+    if (( free < K4NZA_MIN_FREE_MB )) ; then
+        echo "Not enough free space on the SD card: ${free} MB free, the update needs ${K4NZA_MIN_FREE_MB} MB. Nothing was changed." >&3
+        exit_with_message "Not enough free space on the SD card: ${free} MB free, the update needs ${K4NZA_MIN_FREE_MB} MB. Nothing was changed."
+    fi
+}
+# K4NZA: the release to install when none was asked for. $1 = the k4nza-v* tags
+# on GitHub, oldest first. The published "latest" release is what the Updates
+# page shows; a tag pushed a few minutes ago has no release (and no SkyStats
+# download) until its build finishes. Without an answer, the newest tag.
+k4nza_pick_release() {
+    local tags="$1" latest
+    latest=$(curl -fsS -m 20 -H "Accept: application/vnd.github+json" "$K4NZA_API/releases/latest" 2> /dev/null \
+        | jq -r '.tag_name // empty' 2> /dev/null)
+    if [[ -n "$latest" ]] && grep -qxF -- "$latest" <<< "$tags" ; then
+        echo "$latest"
+    else
+        echo "no published release from GitHub, using the newest tag" >&2
+        tail -1 <<< "$tags"
+    fi
+}
+# $1 = config.json. jq writes the copy straight from the file: if it fails,
+# config.json stays as it was (it used to be replaced by an empty file).
+k4nza_mark_changelog_unseen() {
+    local cfg="$1"
+    if jq '._ADSBIM_SEEN_CHANGELOG=false' "$cfg" > "$cfg.upd" 2> /dev/null && [ -s "$cfg.upd" ] ; then
+        mv "$cfg.upd" "$cfg"
+    else
+        rm -f "$cfg.upd"
+        echo "could not mark the changelog as unseen; config.json left unchanged"
+    fi
+}
 cleanup() {
     # assuming things aren't too screwed up, let's try to start docker
     # and the setup app
@@ -266,10 +305,11 @@ else
             grep -qxF -- "$K4NZA_WANT" <<< "$K4NZA_TAGS" || exit_with_message "release $K4NZA_WANT is no longer available"
             K4NZA_TARGET="$K4NZA_WANT"
         else
-            K4NZA_TARGET=$(tail -1 <<< "$K4NZA_TAGS")
+            K4NZA_TARGET=$(k4nza_pick_release "$K4NZA_TAGS")
         fi
         [ -n "$K4NZA_TARGET" ] || exit_with_message "no K4NZA release found"
         echo "K4NZA release to install: $K4NZA_TARGET"
+        k4nza_check_free_space
         # back up to the NAS before an update started from the Updates page; "Go back"
         # and the recovery page skip this: they must work even when the NAS is down
         if [[ $LAST_ARG == "-wait" && -z "$K4NZA_WANT" && -x /opt/adsb/scripts/k4nza-pre-update-backup ]] ; then
@@ -543,6 +583,8 @@ EOF
 
 fi
 
+[[ -n "$K4NZA" ]] && k4nza_check_free_space
+
 echo "$(date -u +"%FT%T.%3NZ") copy the updated files in place"
 cd src/modules/adsb-feeder/filesystem/root || exit_with_message "can't cd src/modules/adsb-feeder/filesystem/root"
 
@@ -595,22 +637,15 @@ else
     cp -f -a ./* /
     set +x
 fi
+# K4NZA: get the new files onto the card now, not up to 30 s later (a power cut
+# in that window could leave some of them empty)
+sync
 
 # remove flag file so the caching helper script will run via pre-start.sh
 rm -f /opt/adsb/.cachebust_done
 
 if [[ -n "$K4NZA" ]] ; then
-    # remember the release this feeder ran before, so the Updates page can
-    # offer to go back to it (not after going back: then there's nothing to undo)
-    K4NZA_OLD=$(cat /opt/adsb/k4nza.version 2> /dev/null)
-    if [[ "$K4NZA_OLD" == k4nza-v* && "$K4NZA_OLD" != "$TARGET" ]] ; then
-        if [ "$(printf '%s\n%s\n' "$K4NZA_OLD" "$TARGET" | sort -V | tail -1)" = "$TARGET" ] ; then
-            echo "$K4NZA_OLD" > /opt/adsb/k4nza.version.prev
-        else
-            rm -f /opt/adsb/k4nza.version.prev
-        fi
-    fi
-    echo "$TARGET" > /opt/adsb/k4nza.version
+    # (the release is marked as installed once the containers run, further down)
     k4nza_fetch_skystats "$TARGET" || echo "SkyStats may not start until its container is available"
     # pick up live-map styling changes (webproxy only reads its config at start)
     docker restart webproxy &> /dev/null || true
@@ -694,13 +729,33 @@ sed -i "s/\"_ADSBIM_BASE_VERSION\": \"[^\"]*\"/\"_ADSBIM_BASE_VERSION\": \"$SEDV
 python3 /opt/adsb/adsb-setup/app.py --update-config || true # this always exits 1 and that's fine
 
 # Now we know that a config.json exists and can reset the changelog seen variable so user will see changelog for this update
-cat <<< "$(jq '._ADSBIM_SEEN_CHANGELOG=false' < /opt/adsb/config/config.json)" > /opt/adsb/config/config.json.upd && mv /opt/adsb/config/config.json.upd /opt/adsb/config/config.json
+k4nza_mark_changelog_unseen /opt/adsb/config/config.json
 
 # K4NZA: container logs back in memory (undoes the SD card log files of -20 to -23)
 bash /opt/adsb/scripts/k4nza-docker-logs-to-ram.sh || true
 
 echo "$(date -u +"%FT%T.%3NZ") finally, trigger a container upgrade so that they match the new image"
 /opt/adsb/docker-update-adsb-im
+
+if [[ -n "$K4NZA" ]] ; then
+    # only now does this release count as installed: if the containers did not
+    # start, the Updates page keeps offering it, so a second try can finish the job
+    if [[ -f /opt/adsb/state/compose_up_failed ]] ; then
+        echo "the containers did not all start; $TARGET is not marked as installed - run the update again"
+    else
+        # remember the release this feeder ran before, so the Updates page can
+        # offer to go back to it (not after going back: then there's nothing to undo)
+        K4NZA_OLD=$(cat /opt/adsb/k4nza.version 2> /dev/null)
+        if [[ "$K4NZA_OLD" == k4nza-v* && "$K4NZA_OLD" != "$TARGET" ]] ; then
+            if [ "$(printf '%s\n%s\n' "$K4NZA_OLD" "$TARGET" | sort -V | tail -1)" = "$TARGET" ] ; then
+                echo "$K4NZA_OLD" > /opt/adsb/k4nza.version.prev
+            else
+                rm -f /opt/adsb/k4nza.version.prev
+            fi
+        fi
+        echo "$TARGET" > /opt/adsb/k4nza.version
+    fi
+fi
 
 if [[ "$restart_webproxy" == "true" ]]; then
     echo "docker restart webproxy"
@@ -714,6 +769,8 @@ kill_wait_app
 
 systemctl restart adsb-setup.service
 
+# everything on the card before saying so
+sync
 echo "$(date -u +"%FT%T.%3NZ") update to ${VERSION} complete"
 echo "$(date -u +"%FT%T.%3NZ") update to ${VERSION} complete" >&3
 
