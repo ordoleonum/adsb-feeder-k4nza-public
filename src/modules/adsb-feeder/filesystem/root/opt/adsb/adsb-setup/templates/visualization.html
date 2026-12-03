@@ -99,5 +99,16 @@
   hwt.addEventListener("change", function () {
     show_or_hide(hwt, hwttext);
   });
+  // K4NZA: clearing the range outline can't be undone; ask before saving with it ticked
+  const clearRange = document.getElementById("clear_range");
+  if (clearRange && clearRange.form) {
+    clearRange.form.addEventListener("click", function (e) {
+      if (!e.target.closest('button[type="submit"]') || !clearRange.checked) return;
+      if (!window.confirm("Erase the range outline? It can't be undone; it grows back as planes are seen again, which takes days.")) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    }, true);
+  }
 </script>
 {% endblock %}
