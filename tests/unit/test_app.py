@@ -146,12 +146,6 @@ class TestAdsbImRoutes:
         # Should return a page
         assert response.status_code in [200, 500]
 
-    def test_hotspot_test_route(self):
-        """Test hotspot_test route"""
-        response = self.client.get('/hotspot_test')
-        # Should return a page
-        assert response.status_code in [200, 500]
-
     def test_restarting_route(self):
         """Test restarting route"""
         response = self.client.get('/restarting')

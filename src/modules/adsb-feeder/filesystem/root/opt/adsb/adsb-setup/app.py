@@ -400,7 +400,6 @@ class AdsbIm:
         self.app.add_url_rule("/icons.png", "iconspng", self.iconspng)
         self.app.add_url_rule("/change_sdr_serial/<oldserial>/<newserial>", "change_sdr_serial", self.change_sdr_serial)
         self.app.add_url_rule("/change_sdr_serial_ui", "change_sdr_serial_ui", self.change_sdr_serial_ui)
-        self.app.add_url_rule("/hotspot_test", "hotspot_test", self.hotspot_test)
         self.app.add_url_rule("/restarting", "restarting", self.restarting)
         self.app.add_url_rule("/shutdownpage", "shutdownpage", self.shutdownpage)
         self.app.add_url_rule("/restart", "restart", self.restart, methods=["GET", "POST"])
@@ -955,9 +954,6 @@ class AdsbIm:
 
         response = Response(res.content, res.status_code, headers=headers)
         return response
-
-    def hotspot_test(self):
-        return render_template("hotspot.html", version="123", comment="comment", ssids=list(range(20)))
 
     def restarting(self):
         return render_template("restarting.html")
