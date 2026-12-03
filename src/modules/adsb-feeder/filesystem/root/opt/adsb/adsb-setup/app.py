@@ -195,12 +195,9 @@ class AdsbIm:
             # the Share Diagnostics page stays readable, but uploading or downloading
             # the logs needs the login when one is set
             sends_logs = request.endpoint == "support" and request.method == "POST"
-            # API endpoints should also be public
-            if (
-                request.endpoint
-                and not sends_logs
-                and (request.endpoint in public_routes or request.endpoint.startswith("api") or request.path.startswith("/api/"))
-            ):
+            if request.endpoint and not sends_logs and request.endpoint in public_routes:
+                return None
+            if request.endpoint in self.public_api_endpoints():
                 return None
 
             # If authentication is enabled and user is not authenticated, redirect to login
@@ -1591,6 +1588,23 @@ class AdsbIm:
                     self._d.env_by_tags("alt").list_set(0, alt)
         return lat, lon, alt
 
+    def public_api_endpoints(self):
+        # /api endpoints that stay open when the login is on; every other one
+        # needs the login like the pages do
+        public = {
+            "temperatures",
+            "check_changelog_status",
+            "beast",  # /api/status/<agg>: feed status only
+            "k4nza_map_file",  # the live map (no login of its own) loads these
+            "k4nza_route",
+            "k4nza_pre_update_backup",  # answers 127.0.0.1 only (feeder-update)
+        }
+        # a micro feeder is read by its stage 2 feeder's Python code, which has
+        # no login session
+        if self._d.env_by_tags("aggregator_choice").value in ["micro", "nano"]:
+            public |= {"base_info", "micro_settings"}
+        return public
+
     def base_info(self):
         listener = request.remote_addr
         tm = int(time.time())
@@ -1618,7 +1632,8 @@ class AdsbIm:
                 }
             )
         )
-        response.headers.add("Access-Control-Allow-Origin", "*")
+        # no Access-Control-Allow-Origin: only another feeder's Python code reads
+        # this, and the header would let any website read the exact location
         return response
 
     def sdr_config(self, value):
@@ -1916,8 +1931,9 @@ class AdsbIm:
         microsettings["mf_version"] = self._d.env_by_tags("base_version").value
         # ensure forward/backward compatibility with lng/lon change
         microsettings["lng"] = microsettings["lon"]
+        # no Access-Control-Allow-Origin: this holds the aggregator keys, and only
+        # another feeder's Python code reads it (browsers need no access)
         response = make_response(json.dumps(microsettings))
-        response.headers.add("Access-Control-Allow-Origin", "*")
         return response
 
     def generate_agg_structure(self):
