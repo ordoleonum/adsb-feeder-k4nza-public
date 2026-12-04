@@ -3,7 +3,7 @@
 What changed in each K4NZA ADS-B Feeder release. The newest release is at the top.
 The feeder's **Updates** page shows the newest entry as "What's new".
 
-## v3.0.15-44 (unreleased)
+## v3.0.15-44 (2026-12-03)
 
 **Security**
 - Other websites open in your browser can no longer read the feeder's aggregator keys or its
