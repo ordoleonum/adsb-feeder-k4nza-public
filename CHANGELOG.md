@@ -3,6 +3,14 @@
 What changed in each K4NZA ADS-B Feeder release. The newest release is at the top.
 The feeder's **Updates** page shows the newest entry as "What's new".
 
+## v3.0.15-45 (unreleased)
+
+**SkyStats**
+- Every link from one SkyStats view to another opens in a new browser tab, so the page you
+  clicked from keeps its place: registrations in **Records** and **Notable events**, aircraft types
+  and notable visitors on **Activity**, **All interesting aircraft**, and the group headers on
+  **Interesting** (its registrations already worked this way).
+
 ## v3.0.15-44 (2026-12-03)
 
 **Security**
