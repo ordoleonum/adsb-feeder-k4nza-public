@@ -213,20 +213,21 @@
         <div class="k4-card-head"><h2>Station health</h2></div>
         <div id="k4-sd-alert" class="alert alert-danger d-none mb-3" role="alert"></div>
         <div id="k4-health-tiles" class="k4-tiles k4-health" data-freedom-units="{{ 1 if is_enabled('freedom_units') else 0 }}">
+          {#- order: CPU (and outside) temperature, power, SkyStats data, disk free, card writes, SD card -#}
           <div class="k4-tile d-none" id="k4-t-cpu" title="Temperature of the Pi's processor"><span class="k4-health-icon" aria-hidden="true"></span>
             <div><div class="k4-tile-label">CPU temperature</div><div class="k4-tile-value">&ndash;</div></div></div>
           <div class="k4-tile d-none" id="k4-t-ext" title="Temperature from the external sensor"><span class="k4-health-icon" aria-hidden="true"></span>
             <div><div class="k4-tile-label">Outside temperature</div><div class="k4-tile-value">&ndash;</div></div></div>
           <div class="k4-tile d-none" id="k4-t-pwr" title="Power supply"><span class="k4-health-icon" aria-hidden="true"></span>
             <div><div class="k4-tile-label">Power supply</div><div class="k4-tile-value">&ndash;</div></div></div>
-          <div class="k4-tile d-none" id="k4-t-sd" title="Free disk space"><span class="k4-health-icon" aria-hidden="true"></span>
-            <div><div class="k4-tile-label">Disk free</div><div class="k4-tile-value">&ndash;</div></div></div>
-          <div class="k4-tile d-none" id="k4-t-sdh" title="SD card errors"><span class="k4-health-icon" aria-hidden="true"></span>
-            <div><div class="k4-tile-label">SD card</div><div class="k4-tile-value">&ndash;</div></div></div>
-          <div class="k4-tile d-none" id="k4-t-wr" title="How much is written to the card per day"><span class="k4-health-icon" aria-hidden="true"></span>
-            <div><div class="k4-tile-label">Card writes</div><div class="k4-tile-value">&ndash;</div></div></div>
           <div class="k4-tile d-none" id="k4-t-data" title="Size of the SkyStats history"><span class="k4-health-icon" aria-hidden="true"></span>
             <div><div class="k4-tile-label">SkyStats data</div><div class="k4-tile-value">&ndash;</div></div></div>
+          <div class="k4-tile d-none" id="k4-t-sd" title="Free disk space"><span class="k4-health-icon" aria-hidden="true"></span>
+            <div><div class="k4-tile-label">Disk free</div><div class="k4-tile-value">&ndash;</div></div></div>
+          <div class="k4-tile d-none" id="k4-t-wr" title="How much is written to the card per day"><span class="k4-health-icon" aria-hidden="true"></span>
+            <div><div class="k4-tile-label">Card writes</div><div class="k4-tile-value">&ndash;</div></div></div>
+          <div class="k4-tile d-none" id="k4-t-sdh" title="SD card errors"><span class="k4-health-icon" aria-hidden="true"></span>
+            <div><div class="k4-tile-label">SD card</div><div class="k4-tile-value">&ndash;</div></div></div>
         </div>
       </section>
     </div>

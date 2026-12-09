@@ -5,6 +5,10 @@ The feeder's **Updates** page shows the newest entry as "What's new".
 
 ## v3.0.15-45 (unreleased)
 
+**Home**
+- **Station health** tiles in a new order: CPU temperature, power supply, SkyStats data, disk free,
+  card writes, SD card. (The outside temperature, when you have that sensor, stays next to the CPU.)
+
 **SkyStats**
 - Every link from one SkyStats view to another opens in a new browser tab, so the page you
   clicked from keeps its place: registrations in **Records** and **Notable events**, aircraft types
