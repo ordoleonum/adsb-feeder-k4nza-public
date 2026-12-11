@@ -705,8 +705,9 @@ def fetch_from_nas(
                 if src is None:
                     return False, "This backup has no settings file.", got
                 _restore_progress["step"] = "Copying the settings and graphs"
-                got["settings"] = restore_dir / "nas-restore.backup"
-                _copy_file(src, got["settings"], 0o600)
+                dest = restore_dir / "nas-restore.backup"
+                _copy_file(src, dest, 0o600)
+                got["settings"] = dest
                 done.append("settings and graphs")
             if want_skystats:
                 src = next((p for p in run.iterdir() if p.suffix == ".dump"), None)
@@ -716,8 +717,9 @@ def fetch_from_nas(
                 if shutil.disk_usage(restore_dir).free < need:
                     return False, "Not enough free space on the SD card to copy the SkyStats data.", got
                 _restore_progress["step"] = "Copying the SkyStats data"
-                got["skystats"] = restore_dir / "nas-restore-skystats.dump"
-                _copy_file(src, got["skystats"], 0o600)
+                dest = restore_dir / "nas-restore-skystats.dump"
+                _copy_file(src, dest, 0o600)
+                got["skystats"] = dest
                 done.append("SkyStats data")
             if want_replay:
                 src = base / REPLAY_DIR_NAME
