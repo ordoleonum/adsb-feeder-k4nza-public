@@ -95,6 +95,33 @@ def test_disk_errors_unknown_when_not_ext4(tmp_path, monkeypatch):
     assert k4nza_health.disk_errors("/", tmp_path)["state"] == "unknown"
 
 
+def test_card_health_without_file_check(tmp_path, monkeypatch):
+    monkeypatch.setattr(k4nza_health, "_root_block_name", lambda path="/": "mmcblk0p2")
+    r = k4nza_health.card_health("/", _ext4(tmp_path), tmp_path / "none.json")
+    assert r["state"] == "ok" and r["damaged_files"] is None and r["files_checked_epoch"] is None
+
+
+def test_card_health_damaged_files_mark_the_card_bad(tmp_path, monkeypatch):
+    monkeypatch.setattr(k4nza_health, "_root_block_name", lambda path="/": "mmcblk0p2")
+    res = tmp_path / "filecheck.json"
+    res.write_text('{"epoch": 1796170000, "seconds": 400, "count": 2, "files": ["/usr/lib/a.ko.xz", "/usr/lib/b.ko.xz"]}')
+    r = k4nza_health.card_health("/", _ext4(tmp_path), res)
+    assert r["state"] == "bad" and r["count"] == 0
+    assert r["damaged_files"] == 2 and r["damaged_list"][0] == "/usr/lib/a.ko.xz"
+    assert r["files_checked_epoch"] == 1796170000
+
+
+def test_card_health_clean_check_stays_ok(tmp_path, monkeypatch):
+    monkeypatch.setattr(k4nza_health, "_root_block_name", lambda path="/": "mmcblk0p2")
+    res = tmp_path / "filecheck.json"
+    res.write_text('{"epoch": 1796170000, "seconds": 400, "count": 0, "files": []}')
+    ext4 = _ext4(tmp_path)
+    r = k4nza_health.card_health("/", ext4, res)
+    assert r["state"] == "ok" and r["damaged_files"] == 0
+    res.write_text("not json")
+    assert k4nza_health.card_health("/", ext4, res)["damaged_files"] is None
+
+
 MB = 1024**2
 
 

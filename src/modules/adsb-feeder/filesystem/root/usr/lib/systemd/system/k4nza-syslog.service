@@ -1,0 +1,13 @@
+[Unit]
+Description=K4NZA small saved system log (warnings and errors)
+After=systemd-journald.service local-fs.target
+
+[Service]
+ExecStart=/bin/bash /opt/adsb/scripts/k4nza-syslog.sh
+SyslogIdentifier=k4nza-syslog
+Restart=always
+RestartSec=30
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

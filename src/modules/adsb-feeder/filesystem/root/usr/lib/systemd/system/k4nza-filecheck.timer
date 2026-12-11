@@ -1,0 +1,13 @@
+# K4NZA: check system files 30 minutes after each start, then once a week
+
+[Unit]
+Description=K4NZA weekly check of system files for SD card damage
+
+[Timer]
+Unit=k4nza-filecheck.service
+OnBootSec=30min
+OnUnitActiveSec=7d
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

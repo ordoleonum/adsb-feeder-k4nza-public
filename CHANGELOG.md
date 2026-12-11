@@ -20,6 +20,14 @@ The feeder's **Updates** page shows the newest entry as "What's new".
   uses a fast SD mode that has been linked to data going bad on the card after it was written.
   New images ship with it off; existing feeders get it with this update, effective at the next reboot.
   A feeder doesn't need the speed.
+- **Weekly check of the system files.** 30 minutes after each start and then once a week, the Pi
+  compares its installed program files with the checksums recorded when they were installed, at low
+  priority. A failing card can hand back damaged files without any filesystem error; the **SD card**
+  tile and the warning on Home now catch that too, usually long before the Pi stops starting.
+- **A small system log kept on the card** (`/var/log/k4nza/system.log`, at most 2 MB): warnings and
+  errors from the kernel, WiFi and system services, plus a status line every 30 minutes (memory,
+  load, temperature). The full log stays in memory to spare the card, so until now a hang or power
+  loss left no trace; this one survives it and can be read even from the card in a PC.
 
 ## v3.0.15-44 (2026-12-03)
 

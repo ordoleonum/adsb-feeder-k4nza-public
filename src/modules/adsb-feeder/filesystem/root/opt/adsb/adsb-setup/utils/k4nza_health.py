@@ -84,6 +84,34 @@ def disk_errors(path: str = "/", sys_ext4: Path = Path("/sys/fs/ext4")) -> dict:
     return {"count": count, "first_epoch": first, "last_epoch": last, "state": "bad" if count > 0 else "ok"}
 
 
+FILECHECK_RESULT = Path("/var/lib/k4nza/filecheck.json")  # written by scripts/k4nza-filecheck.sh
+
+
+def file_check(result: Path = FILECHECK_RESULT) -> Optional[dict]:
+    """The last weekly check of the system's program files against their install
+    checksums: damaged files are an earlier sign of a failing card than the
+    filesystem errors above (the card can hand back wrong data without the
+    filesystem noticing). None until the first check has run."""
+    try:
+        d = json.loads(result.read_text())
+        return {"count": int(d["count"]), "files": [str(f) for f in d.get("files", [])][:50],
+                "epoch": int(d["epoch"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def card_health(path: str = "/", sys_ext4: Path = Path("/sys/fs/ext4"),
+                result: Path = FILECHECK_RESULT) -> dict:
+    """Filesystem errors plus the weekly file check, for the SD card tile."""
+    r = disk_errors(path, sys_ext4)
+    fc = file_check(result)
+    r["damaged_files"] = fc["count"] if fc else None
+    r["damaged_list"] = fc["files"] if fc else []
+    r["files_checked_epoch"] = fc["epoch"] if fc else None
+    if fc and fc["count"] > 0:
+        r["state"] = "bad"
+    return r
+
 WRITES_WINDOW = 24 * 3600  # measure over the last day when the app has run that long
 WRITES_MIN_SECONDS = 3600  # under an hour of data says little
 WRITES_SAMPLE_SECONDS = 300

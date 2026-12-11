@@ -1,0 +1,10 @@
+[Unit]
+Description=K4NZA weekly check of system files for SD card damage
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/adsb/scripts/k4nza-filecheck.sh
+SyslogIdentifier=k4nza-filecheck
+Nice=19
+IOSchedulingClass=idle
+TimeoutStartSec=3h

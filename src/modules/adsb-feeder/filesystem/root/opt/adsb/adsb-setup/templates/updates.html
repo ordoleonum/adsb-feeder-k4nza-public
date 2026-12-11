@@ -17,7 +17,9 @@
 
 {% if sd_errors.state == 'bad' %}
 <div class="alert alert-danger">
-  <strong>The SD card is failing.</strong> The Pi has recorded {{ sd_errors.count }} error(s) reading the card.
+  <strong>The SD card is failing.</strong>
+  {% if sd_errors.count %}The Pi has recorded {{ sd_errors.count }} error(s) reading the card.{% endif %}
+  {% if sd_errors.damaged_files %}{{ sd_errors.damaged_files }} system file(s) on the card no longer match what was installed.{% endif %}
   Installing updates writes a lot to the card, and the restart afterwards may not come back.
   Make a backup (<a href="/backup">Backup</a>) and move to a new, high-endurance card before updating.
 </div>

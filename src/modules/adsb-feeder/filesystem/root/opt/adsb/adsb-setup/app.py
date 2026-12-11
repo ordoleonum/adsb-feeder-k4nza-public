@@ -5236,7 +5236,7 @@ class AdsbIm:
         under_voltage = self._d.env_by_tags("under_voltage")
         return {
             "sd": k4nza_health.sd_usage("/"),
-            "sd_errors": k4nza_health.disk_errors("/"),
+            "sd_errors": k4nza_health.card_health("/"),
             "writes": k4nza_health.disk_writes("/"),
             "skystats": skystats,
             "power": k4nza_health.power_status(
@@ -5552,7 +5552,7 @@ class AdsbIm:
             nas_set_up=k4nza_nas_backup.is_set_up(nas_settings),
             nas_schedule=k4nza_nas_backup.describe(nas_settings),
             pre_update=k4nza_nas_backup.load_pre_update(),
-            sd_errors=k4nza_health.disk_errors("/"),
+            sd_errors=k4nza_health.card_health("/"),
         )
 
     @check_restart_lock
