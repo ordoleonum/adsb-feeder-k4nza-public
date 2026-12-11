@@ -68,7 +68,7 @@ Device Descriptor:
 
         assert serial == "00000001"
         assert sdr._serial_probed == "00000001"
-        mock_subprocess.assert_called_once_with("lsusb -s 1:2 -v", shell=True, capture_output=True)
+        mock_subprocess.assert_called_once_with("lsusb -s 1:2 -v", shell=True, capture_output=True, timeout=10)
 
     @patch('subprocess.run')
     def test_serial_property_no_serial(self, mock_subprocess):

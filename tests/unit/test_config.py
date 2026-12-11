@@ -91,11 +91,15 @@ class TestReadValuesFromConfigJson:
 class TestWriteValuesToConfigJson:
     """Test write_values_to_config_json function"""
 
+    @patch('utils.config._refresh_backup')
+    @patch('os.fsync')
     @patch('tempfile.mkstemp')
     @patch('os.fdopen')
-    @patch('os.rename')
+    @patch('os.replace')
     @patch('json.dump')
-    def test_write_config_json_success(self, mock_json_dump, mock_rename, mock_fdopen, mock_mkstemp):
+    def test_write_config_json_success(
+        self, mock_json_dump, mock_rename, mock_fdopen, mock_mkstemp, mock_fsync, mock_backup
+    ):
         """Test successful writing to config.json"""
         mock_mkstemp.return_value = (123, "/tmp/temp_file")
         mock_fdopen.return_value.__enter__.return_value = MagicMock()
@@ -182,10 +186,11 @@ class TestReadValuesFromEnvFile:
 class TestWriteValuesToEnvFile:
     """Test write_values_to_env_file function"""
 
+    @patch('os.fsync')
     @patch('tempfile.mkstemp')
     @patch('os.fdopen')
     @patch('os.rename')
-    def test_write_env_file_success(self, mock_rename, mock_fdopen, mock_mkstemp):
+    def test_write_env_file_success(self, mock_rename, mock_fdopen, mock_mkstemp, mock_fsync):
         """Test successful writing to .env file"""
         mock_mkstemp.return_value = (123, "/tmp/temp_file")
         mock_fdopen.return_value.__enter__.return_value = MagicMock()
@@ -259,3 +264,52 @@ class TestConfigIntegration:
             mock_write.assert_called_once_with(test_data)
             mock_read.assert_called_once()
             assert result == test_data
+
+
+class TestDamagedConfigJson:
+    """K4NZA: a damaged config.json must never be replaced by default settings"""
+
+    @pytest.fixture
+    def cfg(self, tmp_path, monkeypatch):
+        import utils.config as c
+
+        monkeypatch.setattr(c, "ADSB_CONFIG_DIR", tmp_path)
+        monkeypatch.setattr(c, "CONFIG_JSON_FILE", tmp_path / "config.json")
+        monkeypatch.setattr(c, "ENV_FILE", tmp_path / ".env")
+        monkeypatch.setattr(c, "config_cache", None)
+        monkeypatch.setattr(c, "config_unreadable", False)
+        return c, tmp_path
+
+    def test_write_keeps_daily_backup(self, cfg):
+        c, d = cfg
+        c.write_values_to_config_json({"A": "1"}, reason="test")
+        assert json.loads((d / "config.json.bak").read_text()) == {"A": "1"}
+        # a backup younger than a day is not rewritten
+        c.write_values_to_config_json({"A": "2"}, reason="test")
+        assert json.loads((d / "config.json.bak").read_text()) == {"A": "1"}
+        assert json.loads((d / "config.json").read_text()) == {"A": "2"}
+
+    def test_recovers_from_backup(self, cfg):
+        c, d = cfg
+        (d / "config.json.bak").write_text('{"SITE": "home"}')
+        (d / "config.json").write_text('{"SITE": "ho')  # cut off
+        assert c.read_values_from_config_json(no_cache=True) == {"SITE": "home"}
+        assert json.loads((d / "config.json").read_text()) == {"SITE": "home"}
+        assert list(d.glob("config.json.damaged-*"))
+
+    def test_recovers_from_env_without_backup(self, cfg):
+        c, d = cfg
+        (d / ".env").write_text("FEEDER_LAT=1.5\n")
+        (d / "config.json").write_text("")
+        assert c.read_values_from_config_json(no_cache=True) == {"FEEDER_LAT": "1.5"}
+
+    def test_nothing_to_recover_never_overwrites(self, cfg):
+        c, d = cfg
+        (d / "config.json").write_text("garbage")
+        assert c.read_values_from_config_json(no_cache=True) == {}
+        c.write_values_to_config_json({"DEFAULTS": "only"}, reason="startup")
+        assert (d / "config.json").read_text() == "garbage"
+        # once the file is replaced (a restore), writing works again
+        (d / "config.json").write_text("{}")
+        c.write_values_to_config_json({"B": "1"}, reason="test")
+        assert json.loads((d / "config.json").read_text()) == {"B": "1"}

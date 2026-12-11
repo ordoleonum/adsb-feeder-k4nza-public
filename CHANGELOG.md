@@ -11,6 +11,40 @@ The feeder's **Updates** page shows the newest entry as "What's new".
   finish, starts over if one begins mid-check, checks every flagged file a second time before
   reporting it, and runs again by itself after each install. A result from before the last install
   is no longer shown.
+- **Settings can no longer be wiped by a damaged settings file.** If the card hands back a broken
+  `config.json` (after a power cut or SD card trouble), the feeder used to start with default
+  settings and save those over it. Now it keeps the damaged copy, recovers the settings from a daily
+  backup copy (or from the `.env` file), and never overwrites a file it can't read. Settings are
+  also flushed to the card before they replace the old file.
+- The full system-file check now runs **once a week** (a missed week is made up after the next
+  start), not 30 minutes after every start: it reads every program file on the card.
+- **WiFi country:** a feeder whose country is already set (from `k4nza-wifi.txt` or raspi-config) no
+  longer has it switched to Panama at every start.
+- Containers that fail to start are retried by the system every 5 minutes (before: only a banner on
+  Home), with a short pause between the three attempts.
+- Start-up order: the saved ACARS data is put back before Docker starts the containers, and the
+  services that need the network now wait for it properly.
+- The health check now notices a missing decoder status file on a normal feeder (it only did so
+  before setup), and a hung USB bus can no longer stop the web interface from starting.
+- USB plug-in and power warnings resume within a minute (not an hour) if their watcher stops.
+- The network watchdog's reboot log is written even on a feeder that never saved a log before.
+- **"Your feeder has been updated" popup** now shows this release's notes (from GitHub). It used to
+  ask adsb.im for a changelog of K4NZA versions it doesn't know, and showed an error.
+- The internet name check (the "lost DNS" warning) uses github.com instead of adsb.im.
+- **SkyStats restore runs in the background:** after the upload you can leave the page; the Restore
+  page shows how far it has got and the result. It only starts when the SD card has room for the
+  restored data next to the current data (plus 1 GB to spare), so a big backup can no longer fill
+  the card.
+- Updates restart the small background helpers whose settings changed (they used to keep the old
+  settings until the next reboot), and load changed service files before starting them.
+- A temperature sensor that keeps failing stops retrying after 5 tries in 10 minutes (it used to
+  restart every 5 seconds forever); choosing the sensor again on the Advanced page restarts it.
+
+**Removed**
+- **TEMPer USB temperature sensors** (their driver was removed in -44, so choosing one made the
+  sensor service crash in a loop). A feeder set to TEMPer has the sensor turned off at the next start.
+- Unused scripts and settings left over from adsb.im: `ethplugd.sh`, `pingfail`, the dummy
+  `adsb-nonimage` service and the nightly adsb.im feeder-update check.
 
 ## v3.0.15-45 (2026-12-10)
 

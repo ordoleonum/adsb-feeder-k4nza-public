@@ -66,6 +66,30 @@ def clear_cache() -> None:
     _cache["data"] = None
 
 
+_notes_cache: dict = {}
+
+
+def release_notes_html(tag: str) -> str:
+    """The GitHub release notes of one K4NZA release as safe HTML ('' if unavailable).
+    Used for the "Your feeder has been updated" popup."""
+    if not TAG_RE.match(tag or ""):
+        return ""
+    if tag in _notes_cache:
+        return _notes_cache[tag]
+    try:
+        r = requests.get(f"{API}/releases/tags/{tag}", headers={"Accept": "application/vnd.github+json"}, timeout=(4, 10))
+    except requests.RequestException:
+        return ""
+    if r.status_code != 200:
+        return ""
+    try:
+        notes = render_notes(r.json().get("body", ""))
+    except ValueError:
+        return ""
+    _notes_cache[tag] = notes
+    return notes
+
+
 TAG_RE = re.compile(r"^k4nza-v[0-9][0-9.]*-[0-9]+$")
 FIRST_KEPT_RELEASE = 33  # history restarted at -34; -33 and later tags stay on GitHub
 

@@ -1,5 +1,6 @@
 [Unit]
 Description=ADS-B Feeder Bootstrap Service
+Wants=network-online.target
 After=network-online.target adsb-hotspot.service
 
 [Service]

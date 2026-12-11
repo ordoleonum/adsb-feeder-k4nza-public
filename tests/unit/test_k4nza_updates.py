@@ -201,3 +201,26 @@ def test_os_update_started_by_the_nightly_check_is_seen(tmp_path):
         assert k4nza_updates.os_update_running() is False
         flag.unlink()
         assert k4nza_updates.os_update_running() is False
+
+
+def test_release_notes_for_update_popup_come_from_github_and_are_safe():
+    k4nza_updates._notes_cache.clear()
+
+    class R:
+        status_code = 200
+
+        def json(self):
+            return {"body": "**System**\n- fixed <script>x</script>"}
+
+    with patch.object(k4nza_updates.requests, "get", return_value=R()) as get:
+        notes = k4nza_updates.release_notes_html("k4nza-v3.0.15-46")
+        assert "releases/tags/k4nza-v3.0.15-46" in get.call_args[0][0]
+    assert "<strong>System</strong>" in notes
+    assert "<script>" not in notes
+    # cached: no second request
+    with patch.object(k4nza_updates.requests, "get", side_effect=AssertionError):
+        assert k4nza_updates.release_notes_html("k4nza-v3.0.15-46") == notes
+    # not a K4NZA tag, or GitHub not reachable: nothing
+    assert k4nza_updates.release_notes_html("unknown") == ""
+    with patch.object(k4nza_updates.requests, "get", side_effect=k4nza_updates.requests.ConnectionError):
+        assert k4nza_updates.release_notes_html("k4nza-v3.0.15-45") == ""

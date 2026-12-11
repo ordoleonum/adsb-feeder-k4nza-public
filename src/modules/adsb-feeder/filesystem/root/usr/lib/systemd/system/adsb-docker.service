@@ -1,5 +1,6 @@
 [Unit]
 Description=ADS-B Feeder Docker Service
+Wants=network-online.target
 After=docker.service network-online.target adsb-setup.service
 PartOf=docker.service
 
@@ -13,7 +14,7 @@ ExecStart=/opt/adsb/docker-compose-start
 ExecStop=/opt/adsb/docker-compose-adsb stop -t 30
 ExecStopPost=-/opt/adsb/scripts/run-to-disk.sh
 RemainAfterExit=yes
-RestartSec=30min
+RestartSec=5min
 TimeoutStartSec=10min
 TimeoutStopSec=2min
 Restart=always

@@ -49,6 +49,8 @@ function restart_network() {
 }
 
 FAILS=0
+# the reboot reasons below go here (only log2disk.sh created this folder before)
+mkdir -p /opt/adsb/logs
 
 while sleep 120; do
     # don't check when adsb-hotspot is running

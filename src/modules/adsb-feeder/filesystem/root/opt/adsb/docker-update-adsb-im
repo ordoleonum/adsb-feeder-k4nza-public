@@ -7,7 +7,6 @@ if [ $(id -u) != "0" ] ; then
 fi
 
 cd /opt/adsb
-TIME=$(date -Iseconds)
 
 # this shell script no longer changes or downloads docker.image.versions, this only happens during feeder-update
 # it now merely pulls the container versions as set in config.json / .env
@@ -62,8 +61,5 @@ if [[ -n "$PRUNE_LIST" ]]; then
     fi
 fi
 echo "PRUNING DONE"
-
-
-sed -i "s/CONTAINER_VERSION=.*/CONTAINER_VERSION=$TIME/" /opt/adsb/config/.env
 
 echo "$(date -Iseconds): done"

@@ -577,7 +577,7 @@
         .then(response => response.json())
         .then(data => {
           if (data.show_changelog) {
-            showChangelogPopup(data.previous_version, data.new_version, data.changelog);
+            showChangelogPopup(data.previous_version, data.new_version, data.changelog_html);
           }
         })
         .catch(error => {
@@ -601,9 +601,7 @@
                   <div class="mb-3">
                     <strong>Updated from:</strong><span class="version-badge ms-2 ">${oldVersion}</span> <strong>to:</strong><span class="version-badge ms-2">${newVersion}</span>
                   </div>
-                  <div class="changelog-content">
-                    <pre style="white-space: pre-wrap; font-family: inherit;">${changelog}</pre>
-                  </div>
+                  <div class="changelog-content">${changelog}</div>
                 </div>
                 <div class="modal-footer">
                   <button type="button" class="btn btn-primary" data-mdb-dismiss="modal">Cool！😎</button>

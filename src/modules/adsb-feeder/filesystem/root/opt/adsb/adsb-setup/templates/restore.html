@@ -27,14 +27,49 @@
   <div class="col-12 col-lg-6">
     <h5 class="mt-3">Restore SkyStats data</h5>
     <p>Choose a SkyStats backup (<code>.dump</code> from this build, or <code>.sql</code> from the standard
-      adsb.im image). It replaces the current SkyStats history. Large backups can take several minutes -
-      keep this page open. If anything goes wrong, your current data is kept.</p>
-    <form method="post" action="/restoreskystatsdb" enctype="multipart/form-data"
+      adsb.im image). It replaces the current SkyStats history. After the upload the restore runs on the
+      feeder by itself - large backups can take a long time, and you can leave this page. If anything goes
+      wrong, your current data is kept.</p>
+    <div id="k4-restore-status" class="alert alert-info d-none" role="status"></div>
+    <form id="k4-restore-form" method="post" action="/restoreskystatsdb" enctype="multipart/form-data"
           onsubmit="if (!confirm('Replace the current SkyStats history with this backup?')) return false; show_spinner(); return true;">
       <input class="form-control mb-2" type="file" name="file" accept=".dump,.sql" />
       <input class="btn btn-primary" type="submit" value="Restore SkyStats data" />
     </form>
   </div>
+  <script>
+    // K4NZA: progress of a SkyStats restore running in the background
+    (function () {
+      const box = document.getElementById("k4-restore-status");
+      const form = document.getElementById("k4-restore-form");
+      function show(cls, text) {
+        box.className = "alert " + cls;
+        box.textContent = text;
+      }
+      function poll() {
+        fetch("/api/k4nza/skystats_restore_status", { cache: "no-store", signal: AbortSignal.timeout(10000) })
+          .then((r) => r.json())
+          .then((s) => {
+            const now = Date.now() / 1000;
+            if (s.running) {
+              const min = Math.max(0, Math.round((now - s.started) / 60));
+              show("alert-info", "SkyStats restore running (" + min + " min so far): " + s.step + ". You can leave this page.");
+              form.querySelectorAll("input").forEach((i) => (i.disabled = true));
+              setTimeout(poll, 5000);
+            } else {
+              form.querySelectorAll("input").forEach((i) => (i.disabled = false));
+              if (s.finished && now - s.finished < 3600) {
+                show(s.ok ? "alert-success" : "alert-warning", s.message);
+              } else {
+                box.className = "alert d-none";
+              }
+            }
+          })
+          .catch(() => setTimeout(poll, 15000));
+      }
+      poll();
+    })();
+  </script>
   {% else %}
   <div class="col-12 col-lg-6">
     <h5 class="mt-3">Restore SkyStats data</h5>

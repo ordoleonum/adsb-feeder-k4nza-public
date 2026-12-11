@@ -1,6 +1,10 @@
 [Unit]
 Description=ADS-B Feeder Temperature Service
 After=adsb-setup.service
+# K4NZA: a sensor that keeps failing gives up after 5 tries in 10 minutes
+# (shown as failed) instead of restarting every 5 seconds forever
+StartLimitIntervalSec=10min
+StartLimitBurst=5
 
 [Service]
 SyslogIdentifier=adsb-temperature
@@ -9,9 +13,7 @@ EnvironmentFile=-/opt/adsb/extras/adsb-temperature.default
 ExecStart=/usr/bin/python3 /opt/adsb/extras/temperature.py $GPIO_PIN $DEVICE
 Restart=always
 Type=simple
-RestartSec=5
-StartLimitInterval=1
-StartLimitBurst=100
+RestartSec=30
 StandardOutput=append:/run/adsb-feeder-image.log
 StandardError=append:/run/adsb-feeder-image.log
 

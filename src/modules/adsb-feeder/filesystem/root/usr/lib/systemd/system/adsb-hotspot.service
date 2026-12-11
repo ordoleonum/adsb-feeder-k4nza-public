@@ -1,5 +1,6 @@
 [Unit]
 Description=ADS-B Feeder Hotspot Service
+Wants=network-online.target
 After=network-online.target
 
 [Service]

@@ -599,7 +599,9 @@ class Healthcheck:
     # this is called every minute from app.py so we don't need to run another thread
     def check(self):
         fail = []
-        adsb = not self._d.env_by_tags("aggregator_choice").value
+        # K4NZA: an ADS-B feeder is anything but "nonadsb" (this used to be True
+        # only before setup, so a missing stats.json was never reported)
+        adsb = self._d.env_by_tags("aggregator_choice").value not in ("", "nonadsb")
 
         uf_path = "/run/adsb-feeder-"
         if self._d.env_by_tags("aggregator_choice").value == "nano":

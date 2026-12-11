@@ -1,5 +1,9 @@
 [Unit]
 Description=ADS-B Feeder Early Boot Service
+# K4NZA: restore the RAM data before docker starts the containers (they come
+# up with docker itself), and clear the compose lock before anyone uses it
+After=local-fs.target
+Before=docker.service adsb-docker.service adsb-setup.service
 
 [Service]
 SyslogIdentifier=adsb-early-boot

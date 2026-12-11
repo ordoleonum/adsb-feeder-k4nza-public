@@ -167,18 +167,19 @@ class System:
     def os_update(self) -> None:
         subprocess.call(f"systemd-run --wait -u adsb-feeder-update-os /bin/bash {ADSB_SCRIPTS_DIR}/update-os", shell=True)
 
+    # K4NZA: names the feeder needs anyway (updates, containers), not adsb.im,
+    # so a change at adsb.im can't cause a false "lost DNS" warning
+    DNS_CHECK_NAMES = ("github.com", "ghcr.io")
+
     def check_dns(self) -> bool:
-        """Check if DNS resolution is working."""
-        try:
-            responses = list(
-                i[4][0]  # raw socket structure/internet protocol info/address
-                for i in socket.getaddrinfo("adsb.im", 0)
-                # if i[0] is socket.AddressFamily.AF_INET
-                # and i[1] is socket.SocketKind.SOCK_RAW
-            )
-        except Exception:
-            return False
-        return responses != list()
+        """Check if DNS resolution is working (any one of the names resolves)."""
+        for name in self.DNS_CHECK_NAMES:
+            try:
+                if socket.getaddrinfo(name, 0):
+                    return True
+            except Exception:
+                pass
+        return False
 
     def is_ipv6_broken(self) -> bool:
         """Check if IPv6 connectivity is broken despite having an IPv6 address."""

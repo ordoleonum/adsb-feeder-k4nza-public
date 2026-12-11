@@ -553,9 +553,11 @@ if [ ! -f /opt/adsb/os.adsb.feeder.image ] ; then
     done
 fi
 
+changed_units=()
 for path in ./usr/lib/systemd/system/*; do
     if ! diff -q "${path}" "${path:1}" &>/dev/null; then
         need_reload="yes"
+        changed_units+=( "$(basename "${path}")" )
     fi
 done
 
@@ -580,6 +582,9 @@ rm -f /opt/adsb/adsb-setup/static/css/mdb.rtl.min.css /opt/adsb/adsb-setup/stati
     /opt/adsb/adsb-setup/static/js/mdb.min.js.map /opt/adsb/app-uninstall /opt/adsb/pre-uninstall-cleanup \
     /opt/adsb/extras/temper.py /opt/adsb/scripts/download-size.sh /opt/adsb/scripts/nuke-docker.sh \
     /opt/adsb/scripts/ram-log.sh /opt/adsb/update-docker-images-to-latest.sh
+# (-46) unused scripts and units
+rm -f /opt/adsb/scripts/ethplugd.sh /opt/adsb/extras/pingfail.sh /opt/adsb/extras/pingfail.service \
+    /usr/lib/systemd/system/adsb-nonimage.service
 # K4NZA: get the new files onto the card now, not up to 30 s later (a power cut
 # in that window could leave some of them empty)
 sync
@@ -600,6 +605,13 @@ echo "$(date -u +"%FT%T.%3NZ") updating systemd services ..."
 # old versions had adsb-update start on boot, fix that up in case we update from an old version
 rm -f /etc/systemd/system/multi-user.target.wants/adsb-update.service
 
+# make systemd aware of any changed service files (K4NZA: before enabling and
+# starting them, so they start with the new settings)
+if [[ "$need_reload" == "yes" ]]; then
+    echo "daemon-reload"
+    systemctl daemon-reload
+fi
+
 for service in "${services_enable[@]}"; do
     if ! systemctl is-enabled "${service}" >/dev/null; then
         echo "${service} wasn't enabled, enabling it"
@@ -607,11 +619,18 @@ for service in "${services_enable[@]}"; do
     fi
 done
 
-# make systemd aware of any changed service files
-if [[ "$need_reload" == "yes" ]]; then
-    echo "daemon-reload"
-    systemctl daemon-reload
-fi
+# K4NZA: background helpers whose unit file changed keep running with the old
+# settings until the next reboot - restart those that are running now (only
+# ones that are safe to restart during an update; the setup app and the
+# containers are restarted at the end anyway)
+for unit in "${changed_units[@]}"; do
+    case "$unit" in
+        k4nza-syslog.service | k4nza-filecheck.timer | k4nza-filecheck.path | adsb-update.timer | adsb-netdog.service | adsb-temperature.service)
+            echo "restarting ${unit} (its settings changed)"
+            systemctl try-restart "$unit" || true
+            ;;
+    esac
+done
 
 echo "$(date -u +"%FT%T.%3NZ") updating systemd services ... done"
 

@@ -1,6 +1,7 @@
 import copy
 import filecmp
 import gzip
+import html
 import json
 import math
 import os
@@ -179,8 +180,6 @@ class AdsbIm:
                 "logout",
                 "temperatures",
                 "check_changelog_status",
-                "/fa-status.json/",
-                "/fr24-monitor.json/",
                 "static",
                 "info",  # Support Info page
                 "support",  # Share Diagnostics
@@ -406,6 +405,9 @@ class AdsbIm:
         # SkyStats database restore
         self.app.add_url_rule(
             "/restoreskystatsdb", "restoreskystatsdb", self.restore_skystats_db, methods=["POST"]
+        )
+        self.app.add_url_rule(
+            "/api/k4nza/skystats_restore_status", "k4nza_skystats_restore_status", self.k4nza_skystats_restore_status
         )
         self.app.add_url_rule("/restore", "restore", self.restore, methods=["GET", "POST"])
         self.app.add_url_rule("/executerestore", "executerestore", self.executerestore, methods=["GET", "POST"])
@@ -830,13 +832,15 @@ class AdsbIm:
                             self._d.env_by_tags("under_voltage").value = True
                             self.undervoltage_epoch = time.time()
                         # print_err(f"dmesg: {line.rstrip()}")
+                proc.wait()
 
             except Exception:
                 print_err(traceback.format_exc())
 
-            # this shouldn't happen
+            # this shouldn't happen; start watching again soon (USB plug-in and
+            # under-voltage detection are off while this waits)
             print_err("monitor_dmesg: unexpected exit")
-            time.sleep(3600)
+            time.sleep(60)
 
     def set_tz(self, timezone):
         # timezones don't have spaces, only underscores
@@ -1027,26 +1031,49 @@ class AdsbIm:
         # restore a SkyStats database backup (.dump from this build or .sql from stock adsb.im)
         # the upload goes straight to disk: request.files would buffer it in /tmp,
         # which is RAM-backed on the Pi and too small for a large database
-        upload = pathlib.Path(self._d.config_path) / "skystats-restore.upload"
+        # K4NZA: the restore runs in the background (the page shows its progress)
+        # and only starts when the card has room for the new data next to the old
+        config_dir = pathlib.Path(self._d.config_path)
+        upload = config_dir / "skystats-restore.upload"
+        if k4nza_skystats_db.restore_status()["running"]:
+            flash("A SkyStats restore is already running.")
+            return redirect(url_for("restore"))
+        problem = k4nza_skystats_db.upload_space_problem(shutil.disk_usage(config_dir).free, request.content_length)
+        if problem:
+            flash(problem)
+            return redirect(url_for("restore"))
+        started = False
         try:
             filename = k4nza_skystats_db.receive_upload(request.environ, upload)
             if not filename:
                 flash("Please choose a SkyStats backup file (.dump or .sql).")
                 return redirect(url_for("restore"))
-            ok, message = k4nza_skystats_db.restore(
+            data_path = self._d.env_by_tags("skystats_db_data_path").valuestr
+            current = k4nza_health.folder_size(pathlib.Path(data_path)) if data_path else 0
+            free = shutil.disk_usage(data_path if data_path and os.path.isdir(data_path) else config_dir).free
+            problem = k4nza_skystats_db.restore_space_problem(free, upload, current)
+            if problem:
+                flash(problem)
+                return redirect(url_for("restore"))
+            started = k4nza_skystats_db.start_restore(
                 upload,
                 self._d.env_by_tags("skystats_db_user").value,
                 self._d.env_by_tags("skystats_db_password").value,
                 self._d.env_by_tags("skystats_db_name").value,
                 log=print_err,
             )
+            if not started:
+                flash("A SkyStats restore is already running.")
         except Exception as e:
-            ok, message = False, f"SkyStats restore failed: {e}"
+            print_err(f"skystats restore failed: {e}")
+            flash(f"SkyStats restore failed: {e}")
         finally:
-            k4nza_skystats_db.cleanup(upload)
-        print_err(f"skystats restore {'succeeded' if ok else 'failed'}: {message}")
-        flash(message)
+            if not started:
+                k4nza_skystats_db.cleanup(upload)
         return redirect(url_for("restore"))
+
+    def k4nza_skystats_restore_status(self):
+        return k4nza_skystats_db.restore_status()
 
     def write_backup_zip(self, file, include_graphs=False, include_heatmap=False):
         # write the backup zip to an open file object (the download pipe, or a file on the NAS)
@@ -2743,18 +2770,6 @@ class AdsbIm:
                 print_err(f"temp_sensor: {temp_sensor.value} is not supported on this board")
                 temp_sensor.value = ""
                 return
-        elif temp_sensor.value == "temper_usb":
-            # this is not a commonly used feature, so let's install dependencies here
-            success, output = run_shell_captured(
-                "dpkg-query -l python3-serial > /dev/null || apt install -y python3-serial",
-                timeout=600,
-            )
-            if not success:
-                report_issue(f"failed to install python3-serial - check the logs for details")
-                print_err(f"failed to install python3-serial: {output}")
-                temp_sensor.value = ""
-                return
-            default_file_content = f"DEVICE=usb-temper\n"
         elif temp_sensor.value == "bme280":
             # this is not a commonly used feature, so let's install dependencies here
             success, output = run_shell_captured(
@@ -2787,7 +2802,9 @@ class AdsbIm:
         # first, write out the default config file
         open(f"{get_adsb_base_dir()}/extras/adsb-temperature.default", "w").write(default_file_content)
         success, output = run_shell_captured(
-            "systemctl is-active adsb-temperature.service || systemctl enable --now adsb-temperature.service",
+            # (reset-failed: a sensor that gave up earlier may start again)
+            "systemctl is-active adsb-temperature.service || "
+            "{ systemctl reset-failed adsb-temperature.service; systemctl enable --now adsb-temperature.service; }",
             timeout=20,
         )
         if not success:
@@ -3430,6 +3447,11 @@ class AdsbIm:
         # cleanest way to transition
         if self._d.env_by_tags("temp_sensor").value == "" and self._d.is_enabled("has_dht22"):
             self._d.env_by_tags("temp_sensor").value = "dht22"
+        # K4NZA: TEMPer USB sensors are no longer supported (their driver was
+        # removed in -44 and the sensor service kept crashing): switch it off
+        if self._d.env_by_tags("temp_sensor").value == "temper_usb":
+            print_err("TEMPer USB sensor is no longer supported, turning the sensor service off")
+            self.handle_temp_sensor(self._d.env_by_tags("temp_sensor"))
 
     def sdr_assignments(self) -> Dict[str, Tuple[str, str, bool]]:
         assignments = {}
@@ -5014,18 +5036,18 @@ class AdsbIm:
                     and previous_version != "app-install"
                 ):
 
-                    changelog_response, status_code = generic_get_json(
-                        f"{self._d.adsbim_api_url}/changelog/{previous_version}/{current_version}"
-                    )
-
-                    changelog_content = changelog_response if status_code == 200 else "Failed to fetch changelog"
+                    # K4NZA: the notes of the installed K4NZA release from GitHub
+                    # (adsb.im has no changelog for K4NZA versions)
+                    notes = k4nza_updates.release_notes_html(k4nza_updates.installed_version())
+                    if not notes:
+                        notes = '<p>See <a href="/updates">Updates</a> for what changed.</p>'
 
                     print_err("Changelog should be shown", level=8)
                     return {
                         "show_changelog": True,
-                        "previous_version": previous_version,
-                        "new_version": current_version,
-                        "changelog": changelog_content,
+                        "previous_version": html.escape(previous_version),
+                        "new_version": html.escape(current_version),
+                        "changelog_html": notes,
                     }
 
                 else:

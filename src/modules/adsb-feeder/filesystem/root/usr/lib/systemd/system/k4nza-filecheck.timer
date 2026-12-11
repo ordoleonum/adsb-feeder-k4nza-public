@@ -1,13 +1,15 @@
-# K4NZA: check system files 30 minutes after each start, then once a week
+# K4NZA: check system files once a week. Persistent: a week missed while the
+# Pi was off is made up soon after the next start (not after every start: a
+# full check reads every program file on the card).
 
 [Unit]
 Description=K4NZA weekly check of system files for SD card damage
 
 [Timer]
 Unit=k4nza-filecheck.service
-OnBootSec=30min
-OnUnitActiveSec=7d
-RandomizedDelaySec=10min
+OnCalendar=weekly
+Persistent=true
+RandomizedDelaySec=1h
 
 [Install]
 WantedBy=timers.target

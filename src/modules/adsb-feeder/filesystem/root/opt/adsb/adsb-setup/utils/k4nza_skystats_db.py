@@ -9,11 +9,15 @@ Restore
     dump (.sql, from stock adsb.im backups). The data is restored into a *new*
     database first; only when that succeeds is it swapped in for the live one.
     If anything fails, the existing data is left untouched.
+    It runs in the background (a big restore takes longer than a browser
+    waits); the Restore page shows its progress. Before it starts, the free
+    space on the card is checked: the new database is built next to the old one.
 """
 
 import os
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -143,24 +147,93 @@ def dump_to_file(user, password, dbname, path: Path, timeout=4 * 3600):
     return True, ""
 
 
-def restore(upload_path: Path, user, password, dbname, log=print):
+GIB = 1024**3
+SPARE_BYTES = 1 * GIB  # never fill the card completely
+CUSTOM_DUMP_GROWTH = 5  # a compressed .dump unpacks to roughly this many times its size
+
+
+def upload_space_problem(free_bytes: int, upload_bytes) -> str:
+    """Before receiving the file: is there room to store it?"""
+    if upload_bytes and free_bytes < int(upload_bytes) + SPARE_BYTES:
+        return (
+            f"Not enough free space on the SD card for this backup file ({_gb(upload_bytes)} needed plus 1 GB to spare, "
+            f"{_gb(free_bytes)} free). Nothing was changed."
+        )
+    return ""
+
+
+def restore_space_problem(free_bytes: int, upload_path: Path, current_db_bytes) -> str:
+    """With the file received: is there room to build the new database next to the old one?"""
+    size = upload_path.stat().st_size
+    growth = CUSTOM_DUMP_GROWTH if is_custom_dump(upload_path) else 1
+    estimate = max(int(current_db_bytes or 0), size * growth)
+    if free_bytes < estimate + SPARE_BYTES:
+        return (
+            f"Not enough free space on the SD card to restore safely: the restored data needs about "
+            f"{_gb(estimate)} plus 1 GB to spare while the current data is kept, and {_gb(free_bytes)} is free. "
+            "Nothing was changed."
+        )
+    return ""
+
+
+def _gb(n) -> str:
+    return f"{int(n) / GIB:.1f} GB"
+
+
+def is_custom_dump(path: Path) -> bool:
+    with open(path, "rb") as f:
+        return f.read(5) == b"PGDMP"
+
+
+_job_lock = threading.Lock()
+_job: dict = {"running": False, "step": "", "started": 0.0, "finished": 0.0, "ok": None, "message": ""}
+
+
+def restore_status() -> dict:
+    return dict(_job)
+
+
+def start_restore(upload_path: Path, user, password, dbname, log=print) -> bool:
+    """Run restore() in the background (the upload is deleted afterwards).
+    Returns False when a restore is already running."""
+    if not _job_lock.acquire(blocking=False):
+        return False
+    _job.update(running=True, step="Starting", started=time.time(), finished=0.0, ok=None, message="")
+
+    def run():
+        try:
+            ok, message = restore(upload_path, user, password, dbname, log=log, step=lambda s: _job.update(step=s))
+        except Exception as e:
+            ok, message = False, f"SkyStats restore failed: {e}"
+        finally:
+            cleanup(upload_path)
+        log(f"skystats restore {'succeeded' if ok else 'failed'}: {message}")
+        _job.update(running=False, step="", finished=time.time(), ok=ok, message=message)
+        _job_lock.release()
+
+    threading.Thread(target=run, name="k4nza-skystats-restore", daemon=True).start()
+    return True
+
+
+def restore(upload_path: Path, user, password, dbname, log=print, step=lambda s: None):
     """Restore upload_path into the SkyStats database. Returns (ok, message)."""
     if not db_container_running():
         return False, "The SkyStats database is not running. Enable SkyStats first, then try again."
 
-    with open(upload_path, "rb") as f:
-        is_custom = f.read(5) == b"PGDMP"
+    is_custom = is_custom_dump(upload_path)
 
     tmpdb = f"{dbname}_restore"
     olddb = f"{dbname}_old_{int(time.time())}"
 
     # 1. fresh, empty target database
+    step("Preparing a new database")
     _psql(user, password, "postgres", f'DROP DATABASE IF EXISTS "{tmpdb}"')
     r = _psql(user, password, "postgres", f'CREATE DATABASE "{tmpdb}"')
     if r.returncode != 0:
         return False, f"Could not create a temporary database: {r.stderr.strip()}"
 
     # 2. load the backup into it
+    step("Loading the backup (this is the long part)")
     if is_custom:
         cmd = ["pg_restore", "-h", "localhost", "-U", user, "-d", tmpdb, "--no-owner", "--no-privileges", "--exit-on-error"]
     else:
@@ -181,6 +254,7 @@ def restore(upload_path: Path, user, password, dbname, log=print):
         return False, "The backup could not be loaded, your existing SkyStats data was not changed. " + " ".join(err)
 
     # 3. swap it in (SkyStats must be stopped so nothing holds a connection)
+    step("Switching SkyStats to the restored data")
     subprocess.run(["docker", "stop", "-t", "30", APP_CONTAINER], capture_output=True, check=False)
     try:
         _psql(
@@ -199,6 +273,7 @@ def restore(upload_path: Path, user, password, dbname, log=print):
             # put the original back
             _psql(user, password, "postgres", f'ALTER DATABASE "{olddb}" RENAME TO "{dbname}"')
             return False, f"Could not swap databases, existing data unchanged: {r.stderr.strip()}"
+        step("Removing the old data")
         _psql(user, password, "postgres", f'DROP DATABASE IF EXISTS "{olddb}"', timeout=600)
     finally:
         subprocess.run(["docker", "start", APP_CONTAINER], capture_output=True, check=False)

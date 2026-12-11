@@ -31,7 +31,8 @@ class SDR:
             return self._serial_probed
         cmdline = f"lsusb -s {self._address} -v"
         try:
-            result = subprocess.run(cmdline, shell=True, capture_output=True)
+            # K4NZA: a wedged USB bus must not hang the setup app
+            result = subprocess.run(cmdline, shell=True, capture_output=True, timeout=10)
         except subprocess.SubprocessError:
             print_err(f"'lsusb -s {self._address} -v' failed")
             return ""
@@ -137,7 +138,7 @@ class SDRDevices:
     def _get_sdr_info(self):
         self.debug_out = "_get_sdr_info() found:\n"
         try:
-            result = subprocess.run("lsusb", shell=True, capture_output=True)
+            result = subprocess.run("lsusb", shell=True, capture_output=True, timeout=10)
         except subprocess.SubprocessError:
             print("lsusb failed", file=sys.stderr)
             return

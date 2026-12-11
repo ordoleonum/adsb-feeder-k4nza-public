@@ -258,7 +258,6 @@
               <li>DHT11 or DHRT22 temperature sensor connected to GPIO pins 1 (Vcc), 7 (Data) and 9 (Ground) on a Raspberry Pi
               </li>
               <li>BME280 temperature sensor connected to I2C pins on a Raspberry Pi</li>
-              <li>TEMPer USB temperature sensor</li>
             </ul>
           </div>
         </div>
@@ -318,7 +317,6 @@
               {% if env_value_by_tag('board_name').startswith('Raspberry Pi') %}
               <label class="mx-1"><input id="has_bme280" type="radio" name="tempsensor" value="bme280"> BME280</label>
               {% endif %}
-              <label class="mx-1"><input id="has_temper_usb" type="radio" name="tempsensor" value="temper_usb"> TEMPer USB</label>
             </div>
             <div class="col-12" id="pin_container">
               <label for="dht22_pin" id="pin_label" class="col-12 col-sm-9">GPIO Pin, typically 4</label>

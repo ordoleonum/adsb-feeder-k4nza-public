@@ -65,15 +65,20 @@ function check_network() {
 # raspbian: there is no good way to set wifi country persistently so just do it on boot in this script
 # in newer images this is just set from boot in /boot/firmware/cmdline.txt but this needs to stay
 # around for images which are already deployed
+# K4NZA: only as a last resort - a country set by k4nza-wifi.txt / raspi-config
+# (cmdline.txt cfg80211.ieee80211_regdom=) must not be replaced by Panama
 if [[ -f /etc/rpi-issue ]]; then
-    iw reg set PA
+    country=$(raspi-config nonint get_wifi_country 2> /dev/null)
+    if ! [[ "$country" =~ ^[A-Z]{2}$ ]] && ! grep -qs -o 'cfg80211.ieee80211_regdom=[A-Z][A-Z]' /proc/cmdline; then
+        iw reg set PA
+    fi
 fi
 
 if check_network 30; then
     echo "network reachable, no need to start an access point"
     # out of an abundance of caution make sure these services are not enabled:
     for service in hostapd.service isc-dhcp-server.service; do
-        if systemctl is-enabled "$service" &>/dev/null || ! [[ -L /etc/systemd/system/hostapd.service ]]; then
+        if systemctl is-enabled "$service" &>/dev/null || ! [[ -L /etc/systemd/system/"$service" ]]; then
             echo "stopping / disabling / masking $service"
             systemctl stop "$service"
             systemctl disable "$service"

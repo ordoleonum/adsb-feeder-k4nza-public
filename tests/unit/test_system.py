@@ -414,7 +414,7 @@ class TestSystemNetwork:
         result = system.check_dns()
 
         assert result is True
-        mock_getaddrinfo.assert_called_once_with("adsb.im", 0)
+        mock_getaddrinfo.assert_called_once_with("github.com", 0)
 
     @patch('socket.getaddrinfo')
     @patch('utils.data.Data')
