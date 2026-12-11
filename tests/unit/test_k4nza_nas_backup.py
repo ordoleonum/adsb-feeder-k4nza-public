@@ -340,6 +340,7 @@ def _pre_update(tmp_path, kind="os", remote="127.0.0.1", headers=None, run=None)
         _d=SimpleNamespace(config_path=tmp_path),
         _nas_site_name=lambda: "k4nza",
         _nas_dump_skystats=lambda: None,
+        _replay_path=lambda: None,
         write_backup_zip=lambda f, include_graphs: None,
     )
     with (
@@ -387,3 +388,117 @@ def test_pre_update_backup_success(tmp_path):
     result, _ = _pre_update(tmp_path, kind="feeder")
     assert result["ok"] is True and result["skipped"] is False
     assert "before the feeder update" in result["message"]
+
+
+# ---------------------------------------------------------------- -47: hourly schedules, replay history, restore
+
+
+def test_every_hour_and_every_3_hours():
+    s = dict(GOOD, frequency="1h", time="00:15")
+    assert nas.due(s, {}, datetime(2026, 12, 11, 9, 20)) == "2026-12-11 09:15"
+    assert nas.due(s, {}, datetime(2026, 12, 11, 9, 55)) == "2026-12-11 09:15"
+    assert nas.due(s, {}, datetime(2026, 12, 11, 10, 10)) is None  # 55 min: window (45 min) closed
+    assert nas.retry_seconds(s) == 900
+    s3 = dict(GOOD, frequency="3h", time="03:00")
+    assert nas.due(s3, {}, datetime(2026, 12, 11, 7, 30)) == "2026-12-11 06:00"
+    assert nas.due(s3, {}, datetime(2026, 12, 11, 8, 30)) is None
+    assert nas.retry_seconds(s3) == 3600
+    assert nas.describe(s) == "every hour (at minute 15)"
+    assert nas.describe(s3) == "every 3 hours (starting 03:00)"
+    assert nas.validate(s) == [] and nas.validate(s3) == []
+
+
+def _gh(root, days, today_files=("t.json",)):
+    for day in days:
+        y, m, d = day.split("-")
+        p = root / y / m / d / "traces" / "ab"
+        p.mkdir(parents=True)
+        for name in today_files:
+            (p / name).write_text(day)
+        (root / y / m / d / "heatmap").mkdir()
+        (root / y / m / d / "heatmap" / "00.bin.ttf").write_bytes(b"h" * 10)
+    (root / "internal_state").mkdir(exist_ok=True)
+    (root / "internal_state" / "blob").write_text("x")
+    (root / "autogain").mkdir(exist_ok=True)
+    (root / "autogain" / "gain").write_text("49.6")
+
+
+def test_mirror_replay_copies_only_new_files_and_marks_finished_days(tmp_path):
+    src, dest = tmp_path / "gh", tmp_path / "nas" / "replay-history"
+    _gh(src, ["2026-12-08", "2026-12-10", "2026-12-11"])
+    today = datetime(2026, 12, 11, 15, 0)
+    files, size = nas.mirror_replay(src, dest, today=today)
+    assert files == 7 and size > 0  # 3 days x 2 files + autogain, never internal_state
+    assert not (dest / "internal_state").exists()
+    assert (dest / "2026" / "12" / "08" / "heatmap" / "00.bin.ttf").read_bytes() == b"h" * 10
+    # only the day before yesterday is finished
+    assert sorted(p.name for p in (dest / nas.REPLAY_DONE_DIR).iterdir()) == ["2026-12-08"]
+    # second run: nothing new
+    assert nas.mirror_replay(src, dest, today=today) == (0, 0)
+    # a finished day is not even looked at again; today's changed file is copied
+    (src / "2026" / "12" / "08" / "heatmap" / "00.bin.ttf").write_bytes(b"changed!!!!")
+    (src / "2026" / "12" / "11" / "heatmap" / "00.bin.ttf").write_bytes(b"more data now")
+    files, _ = nas.mirror_replay(src, dest, today=today)
+    assert files == 1
+    assert (dest / "2026" / "12" / "11" / "heatmap" / "00.bin.ttf").read_bytes() == b"more data now"
+    assert nas.replay_days(dest) == ["2026-12-08", "2026-12-10", "2026-12-11"]
+
+
+def test_restore_replay_only_adds_missing_files(tmp_path):
+    nas_copy, pi = tmp_path / "nas", tmp_path / "pi"
+    _gh(nas_copy, ["2026-12-01", "2026-12-11"])
+    (nas_copy / nas.REPLAY_DONE_DIR).mkdir()
+    (nas_copy / nas.REPLAY_DONE_DIR / "2026-12-01").touch()
+    pi.mkdir()
+    (pi / "2026" / "12" / "11" / "heatmap").mkdir(parents=True)
+    (pi / "2026" / "12" / "11" / "heatmap" / "00.bin.ttf").write_bytes(b"live, newer")
+    files, _ = nas.restore_replay(nas_copy, pi)
+    assert (pi / "2026" / "12" / "01" / "heatmap" / "00.bin.ttf").exists()
+    assert (pi / "2026" / "12" / "11" / "heatmap" / "00.bin.ttf").read_bytes() == b"live, newer"
+    assert not (pi / nas.REPLAY_DONE_DIR).exists() and not (pi / "internal_state").exists()
+    assert files == 4  # 12-01 trace + heatmap, 12-11 trace, autogain
+    if os.name != "nt":
+        assert stat.S_IMODE((pi / "2026" / "12" / "01" / "heatmap" / "00.bin.ttf").stat().st_mode) == 0o644
+
+
+def test_run_backup_also_brings_replay_history_up_to_date(tmp_path):
+    src = tmp_path / "gh"
+    _gh(src, ["2026-12-10"])
+    share = tmp_path / "share"
+    share.mkdir()
+    p1, p2, p3 = _fake_mount(share)
+    with p1, p2, p3:
+        ok, message, _ = nas.run_backup(GOOD, "k4nza", lambda f: f.write(b"zip"), None, replay_src=src)
+        assert ok and "Replay history: 3 new or changed files" in message, message
+        assert (share / "k4nza" / "replay-history" / "2026" / "12" / "10" / "heatmap" / "00.bin.ttf").exists()
+        import time
+
+        time.sleep(1.1)  # a new dated folder name
+        ok, message, _ = nas.run_backup(GOOD, "k4nza", lambda f: f.write(b"zip"), None, replay_src=src)
+        assert ok and "already up to date" in message, message
+        # the replay folder is never pruned as an old backup
+        nas.prune(share / "k4nza", 1)
+        assert (share / "k4nza" / "replay-history").is_dir()
+
+
+def test_list_and_fetch_from_the_nas(tmp_path):
+    share = tmp_path / "share"
+    base = share / "k4nza"
+    run = base / "2026-12-10_030000"
+    run.mkdir(parents=True)
+    (run / "adsb-feeder-config-k4nza-2026-12-10_030000.backup").write_bytes(b"zip")
+    (run / "skystats-db-k4nza-2026-12-10_030000.dump").write_bytes(b"PGDMP")
+    _gh(base / "replay-history", ["2026-12-09"])
+    p1, p2, p3 = _fake_mount(share)
+    with p1, p2, p3:
+        ok, _, info = nas.list_backups(GOOD, "k4nza")
+        assert ok and info["runs"][0]["name"] == "2026-12-10_030000" and info["runs"][0]["skystats"]
+        assert info["replay_days"] == ["2026-12-09"]
+        restore_dir, replay_dest = tmp_path / "restore", tmp_path / "pi-gh"
+        ok, message, got = nas.fetch_from_nas(GOOD, "k4nza", "2026-12-10_030000", True, False, True, restore_dir, replay_dest)
+        assert ok, message
+        assert got["settings"].read_bytes() == b"zip" and got["skystats"] is None
+        assert (replay_dest / "2026" / "12" / "09" / "heatmap" / "00.bin.ttf").exists()
+        # made-up names are refused
+        assert nas.fetch_from_nas(GOOD, "k4nza", "../etc", True, False, False, restore_dir, replay_dest)[0] is False
+    assert nas.restore_progress()["running"] is False

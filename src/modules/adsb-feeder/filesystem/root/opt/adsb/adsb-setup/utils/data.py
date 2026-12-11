@@ -808,6 +808,12 @@ class Data:
             "_ADSBIM_STATE_EXTRA_ENV",
             tags=["ultrafeeder_extra_env"],
         ),
+        # K4NZA: days of live map replay history to keep ("" = forever), Backup page
+        Env(
+            "_ADSBIM_STATE_K4NZA_REPLAY_KEEP_DAYS",
+            default="",
+            tags=["k4nza_replay_keep_days"],
+        ),
         # Ultrafeeder config
         Env(
             "_ADSBIM_STATE_ADSBX_FEEDER_ID",

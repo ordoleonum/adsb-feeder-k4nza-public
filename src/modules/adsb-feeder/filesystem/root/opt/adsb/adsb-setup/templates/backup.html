@@ -2,63 +2,100 @@
 {% set active_page = "backup" %}
 
 {% block content %}
-<h1 class="mt-3 text-center text-danger">{% block title %} Create a backup of your configuration {% endblock %}</h1>
+<div class="k4-page-header">
+  <h1 class="k4-page-title">{% block title %}Backups{% endblock %}</h1>
+  <div class="k4-page-subtitle">Keep a copy of your feeder somewhere safe. If the SD card fails, flash a new card and
+    bring everything back on the <a href="/restore">Restore</a> page.</div>
+</div>
 <div>
   {% with messages = get_flashed_messages(category_filter=["message"]) %}
-  {% if messages %}
   {% for message in messages %}
-  <div class="alert alert-warning">
-    {{ message }}
-  </div>
+  <div class="alert alert-warning">{{ message }}</div>
   {% endfor %}
-  {% endif %}
   {% endwith %}
 </div>
-<form method="post" enctype="multipart/form-data">
-  <p>
-  Config Backup: creates a zip file with your configuration settings<br>
-  Config + Graphs Backup: adds the data used to generate the statistical graphs (roughly +15MB)<br>
-  </p>
-  <a class="mb-3 btn btn-primary" href="/backupexecuteconfig">Config Backup</a>
-  <a class="mb-3 btn btn-primary" href="/backupexecutegraphs">Config + Graphs Backup</a>
-  <p>
-  In almost all cases one of the two options above is what you really want. The Full Backup creates significantly
-  larger backup files (read - it takes much longer to create the backup and much longer to restore) and unless you know that
-  you definitely do need that additional data, you should likely stick with one of the two options above.
-  </p>
-  <p>
-  Full Backup: adds on top of all that the replay / heatmap data<br>
-  </p>
-  <a class="mb-3 btn btn-primary" href="/backupexecutefull">Full Backup</a>
-  <p>
-  Depending on the amount of historic replay / heatmap data you have, a Full Backup can take a signficant amount of time
-  and result in a very large archive to be downloaded. If you want to limit the data retained on disk, you can use
-  MAX_GLOBE_HISTORY=365 in the environment variables on the expert page to only retain a year of data, this setting will
-  not impact graph data.
-  </p>
-  {% if is_enabled('skystats_db') %}
-  <h5 class="mt-4">SkyStats data</h5>
-  <p>
-  Downloads everything SkyStats has recorded as one compressed <code>.dump</code> file. Keep it together with your
-  configuration backup: after flashing a new image, restore the configuration first, enable SkyStats, then restore
-  this file on the <a href="/restore">Restore</a> page. (To open your data in a spreadsheet instead, use
-  SkyStats &rarr; Export.) If the backup can't be finished, your browser shows the download as failed; just try
-  again.
-  </p>
-  <p>
-  <a class="mb-3 btn btn-primary" href="/backupexecuteskystatsdb"
-     title="Download a compressed backup of the SkyStats database">SkyStats Data Backup</a>
-  </p>
-  {% endif %}
-</form>
+<style>
+  .k4-bk { display: flex; flex-direction: column; gap: .55rem; }
+  .k4-bk h3 { font-size: 1.1rem; font-weight: 700; margin: 0; }
+  .k4-bk p { margin: 0; }
+  .k4-bk ul { list-style: none; padding: 0; margin: 0; line-height: 1.9; }
+  .k4-bk .k4-in { color: var(--mdb-success, #14a44d); font-weight: 700; margin-right: .35rem; }
+  .k4-bk .k4-out { opacity: .5; }
+  .k4-bk .k4-size { font-size: .85rem; }
+  .k4-bk .btn { margin-top: auto; align-self: flex-start; }
+  .k4-bk-best { border: 2px solid var(--k4-accent) !important; }
+  .k4-bk-tag { align-self: flex-start; font-size: .75rem; font-weight: 700; color: var(--k4-accent-ink);
+    background: color-mix(in srgb, var(--k4-accent) 14%, transparent); border-radius: 999px; padding: .1rem .6rem; }
+  .k4-section { font-size: 1.3rem; font-weight: 700; margin: 1.8rem 0 .2rem; }
+</style>
 
-<h5 class="mt-4" id="nas">Network backup (NAS)</h5>
-<p>
-Saves a backup to a shared folder on a NAS (for example a Synology) on a schedule you choose, and also right
-before every feeder or Pi OS update: your settings and graphs and, when SkyStats is on, the SkyStats database. The feeder only connects to the NAS while the backup runs, so if the
-NAS is switched off the feeder keeps working normally and this page shows that the backup failed. Nothing extra is
-written to the SD card. Older backups are deleted automatically.
-</p>
+<h2 class="k4-section">Download a backup</h2>
+<p class="k4-muted">Pick one. Each one includes everything in the one before it.</p>
+<div class="k4-grid-3">
+  <div class="k4-card k4-bk">
+    <h3>Settings</h3>
+    <p>Your location, feeds, SDR and all setup choices.</p>
+    <ul>
+      <li><span class="k4-in">&check;</span>Settings</li>
+      <li class="k4-out">&ndash; Graphs</li>
+      <li class="k4-out">&ndash; Replay history</li>
+    </ul>
+    <span class="k4-size k4-muted"><span data-k4size="settings">&hellip;</span> &middot; a few seconds</span>
+    <p class="k4-muted small">Good before you change settings.</p>
+    <a class="btn btn-secondary" href="/backupexecuteconfig">Download settings</a>
+  </div>
+  <div class="k4-card k4-bk">
+    <h3>Settings and graphs</h3>
+    <p>Adds the history behind the Graphs page (messages, range, CPU and more).</p>
+    <ul>
+      <li><span class="k4-in">&check;</span>Settings</li>
+      <li><span class="k4-in">&check;</span>Graphs</li>
+      <li class="k4-out">&ndash; Replay history</li>
+    </ul>
+    <span class="k4-size k4-muted"><span data-k4size="graphs">&hellip;</span> &middot; under a minute</span>
+    <p class="k4-muted small">Keeps your graphs after a reflash.</p>
+    <a class="btn btn-secondary" href="/backupexecutegraphs">Download settings and graphs</a>
+  </div>
+  <div class="k4-card k4-bk k4-bk-best">
+    <span class="k4-bk-tag">Recommended</span>
+    <h3>Full backup</h3>
+    <p>Adds the live map's replay history and heatmap, so you can still replay past days.</p>
+    <ul>
+      <li><span class="k4-in">&check;</span>Settings</li>
+      <li><span class="k4-in">&check;</span>Graphs</li>
+      <li><span class="k4-in">&check;</span>Replay history<span data-k4size="since"></span></li>
+    </ul>
+    <span class="k4-size k4-muted"><span data-k4size="full">&hellip;</span> on this feeder &middot; several minutes</span>
+    <p class="k4-muted small">The only download that brings everything back after a reflash.</p>
+    <a class="btn btn-primary" href="/backupexecutefull">Download full backup</a>
+  </div>
+</div>
+
+{% if is_enabled('skystats_db') %}
+<div class="k4-card k4-bk mt-3">
+  <h3>SkyStats data</h3>
+  <p>Every flight SkyStats has recorded, as one compressed <code>.dump</code> file. After a reflash, restore the
+    settings first, turn SkyStats on, then restore this file on the <a href="/restore">Restore</a> page. (To open your
+    data in a spreadsheet instead, use SkyStats &rarr; Export.) If the download stops part-way, try again.</p>
+  <span class="k4-size k4-muted">About <span data-k4size="skystats">&hellip;</span> of data (the file is smaller)</span>
+  <a class="btn btn-secondary" href="/backupexecuteskystatsdb"
+     title="Download a compressed backup of the SkyStats database">Download SkyStats data</a>
+</div>
+{% endif %}
+
+<h2 class="k4-section" id="nas">Automatic backup to your NAS</h2>
+<p class="k4-muted">Saves a full backup to a shared folder on a NAS (for example a Synology) on a schedule, and right
+  before every feeder or Pi OS update, so nothing is lost if the SD card dies.</p>
+<div class="k4-card k4-bk mb-3">
+  <ul>
+    <li><span class="k4-in">&check;</span>Settings and graphs &middot; a dated copy each time, the oldest are deleted</li>
+    <li><span class="k4-in">&check;</span>Replay history &middot; one copy on the NAS; only new days are copied each time
+      (the first backup takes longer), and nothing in it is ever deleted</li>
+    <li><span class="k4-in">&check;</span>SkyStats data (when SkyStats is on) &middot; a dated copy each time</li>
+  </ul>
+  <p class="k4-muted small">The feeder only connects to the NAS while a backup runs: if the NAS is off, the feeder
+    keeps working and this page shows that the backup failed. Nothing extra is written to the SD card.</p>
+</div>
 {% with messages = get_flashed_messages(category_filter=["nas"]) %}
 {% for message in messages %}
 <div class="alert alert-info py-2">{{ message }}</div>
@@ -110,6 +147,8 @@ written to the SD card. Older backups are deleted automatically.
     <div class="col-6 col-md-3">
       <label class="form-label mb-0" for="nas_frequency">How often</label>
       <select class="form-select" id="nas_frequency" name="nas_frequency">
+        <option value="1h" {% if nas.frequency == '1h' %}selected{% endif %}>Every hour</option>
+        <option value="3h" {% if nas.frequency == '3h' %}selected{% endif %}>Every 3 hours</option>
         <option value="6h" {% if nas.frequency == '6h' %}selected{% endif %}>Every 6 hours</option>
         <option value="12h" {% if nas.frequency == '12h' %}selected{% endif %}>Every 12 hours</option>
         <option value="daily" {% if nas.frequency == 'daily' %}selected{% endif %}>Every night</option>
@@ -125,13 +164,14 @@ written to the SD card. Older backups are deleted automatically.
       </select>
     </div>
     <div class="col-6 col-md-3">
-      <label class="form-label mb-0" for="nas_time" id="nas_time_label">{% if nas.frequency in ('6h', '12h') %}Starting at{% else %}Time{% endif %}</label>
+      <label class="form-label mb-0" for="nas_time" id="nas_time_label">{% if nas.frequency in ('1h', '3h', '6h', '12h') %}Starting at{% else %}Time{% endif %}</label>
       <input class="form-control" type="time" id="nas_time" name="nas_time" value="{{ nas.time }}">
     </div>
     <div class="col-6 col-md-3">
       <label class="form-label mb-0" for="nas_keep">Backups to keep</label>
       <input class="form-control" type="number" min="1" max="365" id="nas_keep" name="nas_keep" value="{{ nas.keep }}">
     </div>
+    <div class="col-12"><small class="k4-muted" id="nas_keep_note"></small></div>
     <div class="col-12 mt-3">
       <button type="submit" class="btn btn-primary mb-2" name="action" value="save">Save</button>
       <button type="submit" class="btn btn-secondary mb-2" name="action" value="test"
@@ -143,19 +183,32 @@ written to the SD card. Older backups are deleted automatically.
   <p class="small text-muted mt-2">
     Use a NAS user that can only open this one shared folder, not your NAS admin account. The password is kept in its
     own file on this feeder and is not part of the configuration backup, so after restoring onto a new SD card you
-    enter it here again. Each backup goes into its own dated folder; to restore, copy the files from the NAS to your
-    computer and use the <a href="/restore">Restore</a> page.
+    enter it here again. To bring a backup back, use <strong>Restore from your NAS</strong> on the
+    <a href="/restore">Restore</a> page.
   </p>
 </form>
 <script>
   (function () {
     var freq = document.getElementById("nas_frequency");
+    var keep = document.getElementById("nas_keep");
+    var hours = { "1h": 1, "3h": 3, "6h": 6, "12h": 12, "daily": 24, "weekly": 168 };
+    function span(h) {
+      if (h < 48) return h + " hours";
+      if (h < 24 * 60) return Math.round(h / 24) + " days";
+      return Math.round(h / 24 / 30) + " months";
+    }
     function sync() {
       document.getElementById("nas_weekday_col").style.display = freq.value === "weekly" ? "" : "none";
-      document.getElementById("nas_time_label").textContent =
-        (freq.value === "6h" || freq.value === "12h") ? "Starting at" : "Time";
+      document.getElementById("nas_time_label").textContent = hours[freq.value] < 24 ? "Starting at" : "Time";
+      var n = parseInt(keep.value, 10);
+      document.getElementById("nas_keep_note").textContent = n > 0
+        ? "Settings, graphs and SkyStats copies reach back about " + span(n * hours[freq.value]) +
+          ". Replay history is kept separately and never deleted."
+        : "";
     }
     freq.addEventListener("change", sync);
+    keep.addEventListener("input", sync);
+    sync();
   })();
 </script>
 <script>
@@ -187,6 +240,50 @@ written to the SD card. Older backups are deleted automatically.
       }).catch(function () { setTimeout(poll, 15000); });
     }
     poll();
+  })();
+</script>
+<div class="k4-card k4-bk mt-4" id="replay-keep">
+  <h3>How much replay history to keep</h3>
+  <p>Replay history grows every day. Choose how long the feeder keeps it on the SD card. Graphs and SkyStats are not
+    affected, and the copy on your NAS keeps everything it already has.</p>
+  {% if replay_keep_expert %}
+  <p class="k4-muted">Set on the Expert page (<code>MAX_GLOBE_HISTORY={{ replay_keep_expert }}</code>). Remove that line
+    there to choose here.</p>
+  {% else %}
+  <form method="POST" action="/k4nza/replay-keep" class="d-flex flex-wrap gap-2 align-items-center"
+        onsubmit="show_spinner(); return true;">
+    <select class="form-select w-auto" style="min-width: 11rem;" name="replay_keep" aria-label="Keep replay history">
+      {% for value, label in replay_keep_choices.items() %}
+      <option value="{{ value }}" {% if replay_keep == value %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn btn-secondary">Save</button>
+    <small class="k4-muted">Saving restarts the live map for about a minute.</small>
+  </form>
+  {% endif %}
+</div>
+<script>
+  (function () {
+    function human(n) {
+      var u = ["bytes", "KB", "MB", "GB", "TB"], i = 0;
+      while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+      return (i === 0 ? n : n.toFixed(n < 10 ? 1 : 0)) + " " + u[i];
+    }
+    function about(n) { return "About " + human(n); }
+    fetch("/api/k4nza/backup_sizes", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) {
+      var set = function (k, t) { document.querySelectorAll('[data-k4size="' + k + '"]').forEach(function (el) { el.textContent = t; }); };
+      var base = Math.max(d.settings, 20 * 1024);
+      set("settings", about(base));
+      set("graphs", about(base + d.graphs));
+      set("full", about(base + d.graphs + d.replay));
+      set("skystats", d.skystats ? human(d.skystats) : "an unknown amount");
+      if (d.replay_since) {
+        var day = new Date(d.replay_since + "T12:00:00");
+        set("since", " (since " + day.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }) + ")");
+      }
+    }).catch(function () {
+      document.querySelectorAll("[data-k4size]").forEach(function (el) { if (el.textContent === "\u2026") el.textContent = "Size unknown"; });
+    });
   })();
 </script>
 {% endblock %}

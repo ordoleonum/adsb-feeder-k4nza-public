@@ -7,6 +7,7 @@ import threading
 import time
 from copy import deepcopy
 
+from .k4nza_backup_info import replay_keep_env_line
 from .paths import ADSB_CONFIG_DIR, CONFIG_JSON_FILE, ENV_FILE, USER_ENV_FILE
 from .util import print_err, report_issue
 
@@ -208,17 +209,21 @@ def write_values_to_env_file(values):
 
     # write the user env in the form that can be easily inserted into the yml file
     # using the name here so it comes from the values passed in
-    val = values.get("_ADSBIM_STATE_EXTRA_ENV", None)
-    if not val and os.path.isfile(USER_ENV_FILE):
+    val = values.get("_ADSBIM_STATE_EXTRA_ENV", None) or ""
+    # K4NZA: "Keep replay history" on the Backup page (a line the user typed on the
+    # Expert page wins)
+    keep = replay_keep_env_line(values.get("_ADSBIM_STATE_K4NZA_REPLAY_KEEP_DAYS", ""), val)
+    lines = [line.strip() for line in val.split("\r\n") if line.strip()]
+    if keep:
+        lines.append(keep)
+    if not lines and os.path.isfile(USER_ENV_FILE):
         # truncate the file if it exists and no value is set
         with open(USER_ENV_FILE, "w") as f:
             pass
-    if val:
+    if lines:
         with open(USER_ENV_FILE, "w") as f:
-            lines = val.split("\r\n")
             for line in lines:
-                if line.strip():
-                    f.write(f"      - {line.strip()}\n")
+                f.write(f"      - {line}\n")
 
 
 conversion = {

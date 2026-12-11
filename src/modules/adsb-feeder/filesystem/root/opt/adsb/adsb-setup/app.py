@@ -44,7 +44,7 @@ from flask import (
     url_for,
 )
 from flask.logging import logging as flask_logging  # pyright: ignore[reportPrivateImportUsage]
-from utils import k4nza_csrf, k4nza_health, k4nza_nas_backup, k4nza_skystats_db, k4nza_updates
+from utils import k4nza_backup_info, k4nza_csrf, k4nza_health, k4nza_nas_backup, k4nza_skystats_db, k4nza_updates
 from utils.agg_status import AggStatus, Healthcheck, ImStatus
 from utils.auth import WebAuth
 from utils.background import Background
@@ -398,6 +398,15 @@ class AdsbIm:
         # nightly backup to a NAS (SMB share)
         self.app.add_url_rule("/k4nza/nas-backup", "k4nza_nas_backup", self.k4nza_nas_backup_post, methods=["POST"])
         self.app.add_url_rule("/api/k4nza/nas_backup_status", "k4nza_nas_backup_status", self.k4nza_nas_backup_status)
+        self.app.add_url_rule("/api/k4nza/backup_sizes", "k4nza_backup_sizes", self.k4nza_backup_sizes)
+        self.app.add_url_rule("/k4nza/replay-keep", "k4nza_replay_keep", self.k4nza_replay_keep, methods=["POST"])
+        self.app.add_url_rule(
+            "/k4nza/nas-restore/list", "k4nza_nas_restore_list", self.k4nza_nas_restore_list, methods=["POST"]
+        )
+        self.app.add_url_rule(
+            "/k4nza/nas-restore/start", "k4nza_nas_restore_start", self.k4nza_nas_restore_start, methods=["POST"]
+        )
+        self.app.add_url_rule("/api/k4nza/nas_restore_status", "k4nza_nas_restore_status", self.k4nza_nas_restore_status)
         # backup right before an update; only scripts on the Pi itself may call it
         self.app.add_url_rule(
             "/api/k4nza/pre_update_backup", "k4nza_pre_update_backup", self.k4nza_pre_update_backup, methods=["POST"]
@@ -965,12 +974,36 @@ class AdsbIm:
 
     def backup(self):
         config_dir = self._d.config_path
+        user_env = self._d.env_by_tags("ultrafeeder_extra_env").valuestr
         return render_template(
             "/backup.html",
             nas=k4nza_nas_backup.public_settings(k4nza_nas_backup.load_settings(config_dir)),
             nas_status=k4nza_nas_backup.load_status(config_dir),
             nas_progress=k4nza_nas_backup.progress(),
+            replay_keep=self._d.env_by_tags("k4nza_replay_keep_days").valuestr,
+            replay_keep_choices=k4nza_backup_info.REPLAY_KEEP_CHOICES,
+            replay_keep_expert=k4nza_backup_info.expert_keep_days(user_env),
         )
+
+    def k4nza_backup_sizes(self):
+        data_path = self._d.env_by_tags("skystats_db_data_path").valuestr if self._d.is_enabled("skystats_db") else ""
+        resp = make_response(json.dumps(k4nza_backup_info.sizes(self._d.config_path, data_path)))
+        resp.mimetype = "application/json"
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    def k4nza_replay_keep(self):
+        # "Keep replay history" on the Backup page: MAX_GLOBE_HISTORY for the map container
+        days = request.form.get("replay_keep", "").strip()
+        if days not in k4nza_backup_info.REPLAY_KEEP_CHOICES:
+            flash("Choose how long to keep the replay history.")
+            return redirect(url_for("backup"))
+        self._d.env_by_tags("k4nza_replay_keep_days").value = days
+        self.write_envfile()
+        k4nza_backup_info.forget()
+        print_err(f"replay history: keep {k4nza_backup_info.REPLAY_KEEP_CHOICES[days]}")
+        self._system._restart.bg_run(cmdline=f"{get_adsb_base_dir()}/docker-compose-start", silent=False)
+        return render_template("/restarting.html")
 
     def backup_execute_config(self):
         return self.create_backup_zip()
@@ -1266,7 +1299,12 @@ class AdsbIm:
             print_err(f"Restore: saved file to {restore_path / filename}")
             return redirect(url_for("executerestore", zipfile=filename))
         else:
-            return render_template("/restore.html")
+            nas_settings = k4nza_nas_backup.load_settings(self._d.config_path)
+            return render_template(
+                "/restore.html",
+                nas_ready=not k4nza_nas_backup.validate(nas_settings),
+                nas_place=f"{nas_settings['share']}/{nas_settings['folder'] or self._nas_site_name()}",
+            )
 
     def executerestore(self):
         if request.method == "POST":
@@ -5381,6 +5419,10 @@ class AdsbIm:
             site_name = f"stage2-{site_name}"
         return site_name
 
+    def _replay_path(self):
+        # the live map's replay + heatmap history (globe_history of the main ultrafeeder)
+        return pathlib.Path(self._d.config_path) / "ultrafeeder" / "globe_history"
+
     def _nas_dump_skystats(self):
         # None tells the backup that SkyStats is off, so only the settings get saved
         if not (self._d.is_enabled("skystats") and self._d.is_enabled("skystats_db")):
@@ -5404,10 +5446,13 @@ class AdsbIm:
                 lambda f: self.write_backup_zip(f, include_graphs=True),
                 self._nas_dump_skystats(),
                 log=print_err,
+                replay_src=self._replay_path(),
             )
             print_err(f"nas backup {'succeeded' if ok else 'failed'}: {message}")
             if message != "A backup is already running.":
-                k4nza_nas_backup.record_result(config_dir, ok, message, total, slot)
+                k4nza_nas_backup.record_result(
+                    config_dir, ok, message, total, slot, retry=k4nza_nas_backup.retry_seconds(settings)
+                )
 
         threading.Thread(target=run, daemon=True).start()
         return True
@@ -5420,6 +5465,90 @@ class AdsbIm:
         slot = k4nza_nas_backup.due(settings, k4nza_nas_backup.load_status(config_dir), datetime.now())
         if slot:
             self._nas_start(slot)
+
+    # ---------------------------------------------------------------- restore from the NAS
+
+    _nas_restore_result: dict = {}
+
+    def k4nza_nas_restore_list(self):
+        settings = k4nza_nas_backup.load_settings(self._d.config_path)
+        if k4nza_nas_backup.validate(settings):
+            return {"ok": False, "message": "Set up the NAS backup on the Backup page first."}
+        ok, message, info = k4nza_nas_backup.list_backups(settings, self._nas_site_name(), log=print_err)
+        return {"ok": ok, "message": message, **info}
+
+    def k4nza_nas_restore_status(self):
+        return {**k4nza_nas_backup.restore_progress(), **self._nas_restore_result}
+
+    def k4nza_nas_restore_start(self):
+        form = request.form
+        run_name = form.get("run", "")
+        want_settings = form.get("settings") == "1"
+        want_skystats = form.get("skystats") == "1"
+        want_replay = form.get("replay") == "1"
+        if not (want_settings or want_skystats or want_replay):
+            return {"ok": False, "message": "Choose what to bring back."}
+        if want_settings and want_skystats:
+            # restoring settings restarts every container, SkyStats included
+            return {"ok": False, "message": "Restore the settings first, then the SkyStats data."}
+        if want_skystats and not self._d.is_enabled("skystats_db"):
+            return {"ok": False, "message": "Turn SkyStats on first (Setup > Advanced), then restore its data."}
+        if k4nza_nas_backup.restore_progress()["running"] or k4nza_skystats_db.restore_status()["running"]:
+            return {"ok": False, "message": "A restore is already running."}
+        settings = k4nza_nas_backup.load_settings(self._d.config_path)
+        if k4nza_nas_backup.validate(settings):
+            return {"ok": False, "message": "Set up the NAS backup on the Backup page first."}
+        restore_dir = pathlib.Path(self._d.config_path) / "restore"
+        result = self._nas_restore_result
+        result.clear()
+        result.update(message="", ok=None, settings_file="", skystats_started=False)
+        # shown right away, before the thread gets going
+        k4nza_nas_backup._restore_progress.update(running=True, step="Starting", started=time.time())
+
+        def run():
+            ok, message, got = k4nza_nas_backup.fetch_from_nas(
+                settings,
+                self._nas_site_name(),
+                run_name,
+                want_settings,
+                want_skystats,
+                want_replay,
+                restore_dir,
+                self._replay_path(),
+                log=print_err,
+            )
+            dump = got.get("skystats")
+            if ok and dump is not None:
+                data_path = self._d.env_by_tags("skystats_db_data_path").valuestr
+                current = k4nza_health.folder_size(pathlib.Path(data_path)) if data_path else 0
+                problem = k4nza_skystats_db.restore_space_problem(shutil.disk_usage(restore_dir).free, dump, current)
+                if problem:
+                    ok, message = False, problem
+                    k4nza_skystats_db.cleanup(dump)
+                else:
+                    started = k4nza_skystats_db.start_restore(
+                        dump,
+                        self._d.env_by_tags("skystats_db_user").value,
+                        self._d.env_by_tags("skystats_db_password").value,
+                        self._d.env_by_tags("skystats_db_name").value,
+                        log=print_err,
+                    )
+                    if started:
+                        result["skystats_started"] = True
+                        message += " The SkyStats data is being restored now (progress below)."
+                    else:
+                        ok, message = False, "A SkyStats restore is already running."
+                        k4nza_skystats_db.cleanup(dump)
+            settings_file = got.get("settings")
+            if settings_file is not None and ok:
+                result["settings_file"] = settings_file.name
+            k4nza_backup_info.forget()
+            print_err(f"nas restore {'succeeded' if ok else 'failed'}: {message}")
+            result.update(ok=ok, message=message)
+            k4nza_nas_backup._restore_progress["running"] = False
+
+        threading.Thread(target=run, name="k4nza-nas-restore", daemon=True).start()
+        return {"ok": True, "message": "Started."}
 
     def k4nza_nas_backup_status(self):
         config_dir = self._d.config_path
@@ -5521,6 +5650,7 @@ class AdsbIm:
             lambda f: self.write_backup_zip(f, include_graphs=True),
             self._nas_dump_skystats(),
             log=print_err,
+            replay_src=self._replay_path(),
         )
         print_err(f"pre-update backup {'succeeded' if ok else 'failed'}: {message}")
         k4nza_nas_backup.record_result(config_dir, ok, message, total)

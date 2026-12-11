@@ -1,12 +1,20 @@
 """Scheduled backup to a network share (a NAS) over SMB.
 
-Runs every 6 hours, every 12 hours, every night or once a week, and also right
-before every feeder or Pi OS update (see pre_update_* below).
+Runs every hour, every 3, 6 or 12 hours, every night or once a week, and also
+right before every feeder or Pi OS update (see pre_update_* below).
 
 Each run connects to the share, writes one dated folder with the same files the
 Backup page offers for download (configuration + graphs zip, and the SkyStats
 database when SkyStats is on), deletes the oldest folders beyond the "keep"
-count, and disconnects again.
+count, brings the replay history folder on the NAS up to date, and
+disconnects again.
+
+Replay history (the live map's globe_history: replay + heatmap, often GBs) is
+not copied into every dated folder. It goes to one "replay-history" folder
+next to them and only new or changed files are copied. Finished days (older
+than yesterday, UTC) never change again, so once a day is complete a small
+marker file is written and later runs skip that day without looking inside.
+Nothing is ever deleted from it: it is the copy that survives a dead SD card.
 
 Design rules:
 - The share is only mounted while a backup (or a connection test) runs, so a
@@ -24,7 +32,7 @@ import shutil
 import subprocess
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
@@ -36,10 +44,15 @@ STATUS_NAME = "k4nza-nas-backup-status.json"
 RUN_DIR_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{6}$")
 PARTIAL_SUFFIX = ".partial"
 RETRY_SECONDS = 3600  # after a failed scheduled run, try again an hour later ...
-WINDOW_HOURS = 12  # ... for up to 12 hours after the scheduled time (less for 6/12 hours)
+WINDOW_HOURS = 12  # ... for up to 12 hours after the scheduled time (less for short intervals)
 
 # how often: hours between scheduled backups
-FREQUENCIES = {"6h": 6, "12h": 12, "daily": 24, "weekly": 168}
+FREQUENCIES = {"1h": 1, "3h": 3, "6h": 6, "12h": 12, "daily": 24, "weekly": 168}
+
+# replay history on the NAS
+REPLAY_DIR_NAME = "replay-history"
+REPLAY_DONE_DIR = ".days-complete"  # one empty marker file per finished day, e.g. 2026-12-09
+REPLAY_SKIP = {"internal_state", "tar1090-update"}  # readsb's working state, not history
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 # backup right before an update (written by the app, read by the Updates page)
@@ -177,10 +190,10 @@ def describe(settings: dict) -> str:
     """The schedule in words, for example 'every night at 03:00'."""
     freq = settings.get("frequency", "daily")
     at = settings.get("time", DEFAULTS["time"])
-    if freq == "6h":
-        return f"every 6 hours (starting {at})"
-    if freq == "12h":
-        return f"every 12 hours (starting {at})"
+    if freq == "1h":
+        return f"every hour (at minute {at[-2:]})"
+    if freq in ("3h", "6h", "12h"):
+        return f"every {FREQUENCIES[freq]} hours (starting {at})"
     if freq == "weekly":
         try:
             day = WEEKDAYS[int(settings.get("weekday", DEFAULTS["weekday"]))]
@@ -206,7 +219,7 @@ def _last_slot(settings: dict, now: datetime) -> Optional[datetime]:
         if slot > now:
             slot -= timedelta(days=7)
         return slot
-    # 6 h / 12 h / daily: count forward from yesterday's anchor time
+    # 1 / 3 / 6 / 12 h and daily: count forward from yesterday's anchor time
     step = timedelta(hours=FREQUENCIES.get(freq, 24))
     slot = anchor - timedelta(days=1)
     while slot + step <= now:
@@ -227,8 +240,7 @@ def due(settings: dict, status: dict, now: datetime) -> Optional[str]:
     slot = _last_slot(settings, now)
     if slot is None:
         return None
-    window = min(WINDOW_HOURS, FREQUENCIES.get(settings.get("frequency", "daily"), 24) - 1)
-    if now - slot > timedelta(hours=window):
+    if now - slot > _window(settings):
         return None
     key = slot.strftime("%Y-%m-%d %H:%M")
     if status.get("done_slot") == key:
@@ -236,6 +248,23 @@ def due(settings: dict, status: dict, now: datetime) -> Optional[str]:
     if status.get("attempt_slot") == key and now.timestamp() < float(status.get("next_retry", 0)):
         return None
     return key
+
+
+def _step_hours(settings: dict) -> int:
+    return FREQUENCIES.get(settings.get("frequency", "daily"), 24)
+
+
+def _window(settings: dict) -> timedelta:
+    """How long a slot stays open: up to 12 hours, but closed well before the next slot."""
+    step = _step_hours(settings)
+    if step == 1:
+        return timedelta(minutes=45)
+    return timedelta(hours=min(WINDOW_HOURS, step - 1))
+
+
+def retry_seconds(settings: dict) -> int:
+    """After a failed run: try again an hour later (15 minutes for hourly backups)."""
+    return 900 if _step_hours(settings) == 1 else RETRY_SECONDS
 
 
 def current_slot(settings: dict, now: datetime) -> Optional[str]:
@@ -403,11 +432,13 @@ def run_backup(
     write_config_zip: Callable,
     dump_skystats: Optional[Callable],
     log=print,
+    replay_src: Optional[Path] = None,
 ):
     """Run one backup. Returns (ok, message, total_bytes).
 
     write_config_zip(fileobj) writes the configuration + graphs zip.
     dump_skystats(path) -> (ok, error) writes the SkyStats dump, or is None when SkyStats is off.
+    replay_src is the live map's globe_history folder (None: no replay history).
     """
     if not _lock.acquire(blocking=False):
         return False, "A backup is already running.", 0
@@ -444,7 +475,20 @@ def run_backup(
 
             _progress["step"] = "Removing old backups"
             prune(base, int(settings.get("keep", DEFAULTS["keep"])))
-            return True, f"Saved {_human(total)} to {settings['share']}/{base.name}/{final.name}.{note}", total
+            saved = f"Saved {_human(total)} to {settings['share']}/{base.name}/{final.name}."
+
+            if replay_src is not None and Path(replay_src).is_dir():
+                _progress["step"] = "Copying new replay history"
+                try:
+                    files, size = mirror_replay(Path(replay_src), base / REPLAY_DIR_NAME)
+                except OSError as e:
+                    return False, f"{saved} But copying the replay history failed: {e.strerror or e}", total
+                total += size
+                if files:
+                    note = f" Replay history: {files} new or changed files ({_human(size)}).{note}"
+                else:
+                    note = f" Replay history was already up to date.{note}"
+            return True, f"{saved}{note}", total
         except OSError as e:
             return False, f"Writing to the NAS failed: {e.strerror or e}", 0
         finally:
@@ -456,6 +500,242 @@ def run_backup(
         return False, f"The backup failed: {e}", 0
     finally:
         _progress.update(running=False, step="")
+        _lock.release()
+
+
+# ---------------------------------------------------------------- replay history
+
+
+_DAY_RE = re.compile(r"^\d{4}/\d{2}/\d{2}$")
+
+
+def _day_dirs(root: Path) -> list:
+    """The YYYY/MM/DD day folders under a globe_history folder, oldest first."""
+    days = []
+    for y in sorted(p for p in root.iterdir() if p.is_dir() and re.match(r"^\d{4}$", p.name)):
+        for m in sorted(p for p in y.iterdir() if p.is_dir() and re.match(r"^\d{2}$", p.name)):
+            days += sorted(p for p in m.iterdir() if p.is_dir() and re.match(r"^\d{2}$", p.name))
+    return days
+
+
+def _day_name(day: Path) -> str:
+    return f"{day.parent.parent.name}-{day.parent.name}-{day.name}"
+
+
+def _copy_file(src: Path, dest: Path, mode: int = 0o644) -> None:
+    """Copy one file safely: a half-written copy never has the real name."""
+    tmp = dest.with_name(dest.name + ".k4tmp")
+    shutil.copyfile(src, tmp)
+    try:
+        os.utime(tmp, ns=(src.stat().st_atime_ns, src.stat().st_mtime_ns))
+    except OSError:
+        pass
+    try:
+        os.chmod(tmp, mode)
+    except OSError:
+        pass
+    os.replace(tmp, dest)
+
+
+def _same(src_stat, dest_stat) -> bool:
+    # SMB keeps times to about a second (some NAS to 2 seconds)
+    return src_stat.st_size == dest_stat.st_size and abs(src_stat.st_mtime - dest_stat.st_mtime) < 2.5
+
+
+def _sync_tree(src: Path, dest: Path, only_missing: bool = False, skip_top=frozenset()) -> tuple:
+    """Copy new and changed files from src to dest (never deletes). Returns (files, bytes)."""
+    files = size = 0
+    for dirpath, dirnames, filenames in os.walk(src):
+        rel = Path(dirpath).relative_to(src)
+        if rel == Path("."):
+            dirnames[:] = [d for d in dirnames if d not in skip_top]
+        dirnames.sort()
+        target = dest / rel
+        target.mkdir(parents=True, exist_ok=True)
+        try:
+            existing = {e.name: e.stat() for e in os.scandir(target) if e.is_file()}
+        except OSError:
+            existing = {}
+        for name in filenames:
+            if name.endswith(".k4tmp"):
+                continue
+            s = Path(dirpath) / name
+            try:
+                st = s.stat()
+            except FileNotFoundError:
+                continue  # readsb replaced it meanwhile
+            have = existing.get(name)
+            if have is not None and (only_missing or _same(st, have)):
+                continue
+            try:
+                _copy_file(s, target / name)
+            except FileNotFoundError:
+                continue
+            files += 1
+            size += st.st_size
+    return files, size
+
+
+def mirror_replay(src: Path, dest: Path, today: Optional[datetime] = None) -> tuple:
+    """Bring the replay history copy on the NAS up to date. Returns (files, bytes) copied."""
+    today = today or datetime.now(timezone.utc).replace(tzinfo=None)
+    finished_before = (today - timedelta(days=1)).strftime("%Y-%m-%d")  # yesterday may still get its last files
+    done_dir = dest / REPLAY_DONE_DIR
+    done_dir.mkdir(parents=True, exist_ok=True)
+    done = {p.name for p in done_dir.iterdir()}
+    files = size = 0
+    day_rel = set()
+    for day in _day_dirs(src):
+        name = _day_name(day)
+        rel = day.relative_to(src)
+        day_rel.add(rel.parts[0])
+        if name in done:
+            continue
+        f, b = _sync_tree(day, dest / rel)
+        files, size = files + f, size + b
+        if name < finished_before:
+            (done_dir / name).touch()
+    # everything that is not a day folder (autogain state, ...)
+    for top in sorted(src.iterdir()):
+        if top.name in REPLAY_SKIP or top.name in day_rel or top.name.startswith("."):
+            continue
+        if top.is_dir():
+            f, b = _sync_tree(top, dest / top.name)
+        else:
+            try:
+                have = (dest / top.name).stat()
+            except FileNotFoundError:
+                have = None
+            f, b = 0, 0
+            if have is None or not _same(top.stat(), have):
+                _copy_file(top, dest / top.name)
+                f, b = 1, top.stat().st_size
+        files, size = files + f, size + b
+    return files, size
+
+
+def replay_days(path: Path) -> list:
+    """The days ("YYYY-MM-DD") a globe_history folder (here or on the NAS) has."""
+    try:
+        return [_day_name(d) for d in _day_dirs(path)]
+    except OSError:
+        return []
+
+
+def restore_replay(src: Path, dest: Path) -> tuple:
+    """Copy replay history from the NAS back to the Pi: only files the Pi doesn't have,
+    so nothing readsb is writing right now is ever overwritten. Returns (files, bytes)."""
+    return _sync_tree(src, dest, only_missing=True, skip_top=frozenset(REPLAY_SKIP | {REPLAY_DONE_DIR}))
+
+
+# ---------------------------------------------------------------- restore from the NAS
+
+_restore_progress: Dict[str, Any] = {"running": False, "step": "", "started": 0.0, "finished": 0.0, "ok": None}
+
+
+def restore_progress() -> dict:
+    return dict(_restore_progress)
+
+
+def list_backups(settings: dict, site_name: str, log=print):
+    """Connect and list what the NAS has. Returns (ok, message, info) where info is
+    {"runs": [{"name", "settings", "skystats", "bytes"}...] newest first, "replay_days": [...]}."""
+    if not _lock.acquire(blocking=False):
+        return False, "A backup is running right now. Try again when it is done.", {}
+    try:
+        ok, message = mount(settings, log)
+        if not ok:
+            return False, message, {}
+        try:
+            base = _target_dir(settings, site_name)
+            if not base.is_dir():
+                return False, f"There are no backups in {settings['share']}/{base.name} yet.", {}
+            runs = []
+            for run in sorted((p for p in base.iterdir() if p.is_dir() and RUN_DIR_RE.match(p.name)), reverse=True):
+                names = [p for p in run.iterdir() if p.is_file()]
+                runs.append(
+                    {
+                        "name": run.name,
+                        "settings": next((p.name for p in names if p.suffix == ".backup"), ""),
+                        "skystats": next((p.name for p in names if p.suffix == ".dump"), ""),
+                        "bytes": sum(p.stat().st_size for p in names),
+                    }
+                )
+            return True, "", {"runs": runs, "replay_days": replay_days(base / REPLAY_DIR_NAME)}
+        except OSError as e:
+            return False, f"Could not read the backups on the NAS: {e.strerror or e}", {}
+        finally:
+            unmount()
+    finally:
+        _lock.release()
+
+
+def fetch_from_nas(
+    settings: dict,
+    site_name: str,
+    run_name: str,
+    want_settings: bool,
+    want_skystats: bool,
+    want_replay: bool,
+    restore_dir: Path,
+    replay_dest: Path,
+    log=print,
+):
+    """Copy the chosen parts of one NAS backup back to the Pi.
+    Returns (ok, message, {"settings": path or None, "skystats": path or None})."""
+    got: Dict[str, Optional[Path]] = {"settings": None, "skystats": None}
+    if not RUN_DIR_RE.match(run_name or ""):
+        return False, "Choose a backup from the list.", got
+    if not _lock.acquire(blocking=False):
+        return False, "A backup is running right now. Try again when it is done.", got
+    _restore_progress.update(running=True, step="Connecting to the NAS", started=time.time(), finished=0.0, ok=None)
+    try:
+        ok, message = mount(settings, log)
+        if not ok:
+            return False, message, got
+        try:
+            base = _target_dir(settings, site_name)
+            run = base / run_name
+            if not run.is_dir():
+                return False, "That backup is no longer on the NAS.", got
+            restore_dir.mkdir(parents=True, exist_ok=True)
+            done = []
+            if want_settings:
+                src = next((p for p in run.iterdir() if p.suffix == ".backup"), None)
+                if src is None:
+                    return False, "This backup has no settings file.", got
+                _restore_progress["step"] = "Copying the settings and graphs"
+                got["settings"] = restore_dir / "nas-restore.backup"
+                _copy_file(src, got["settings"], 0o600)
+                done.append("settings and graphs")
+            if want_skystats:
+                src = next((p for p in run.iterdir() if p.suffix == ".dump"), None)
+                if src is None:
+                    return False, "This backup has no SkyStats data.", got
+                need = src.stat().st_size + 1024**3
+                if shutil.disk_usage(restore_dir).free < need:
+                    return False, "Not enough free space on the SD card to copy the SkyStats data.", got
+                _restore_progress["step"] = "Copying the SkyStats data"
+                got["skystats"] = restore_dir / "nas-restore-skystats.dump"
+                _copy_file(src, got["skystats"], 0o600)
+                done.append("SkyStats data")
+            if want_replay:
+                src = base / REPLAY_DIR_NAME
+                if not src.is_dir():
+                    return False, "There is no replay history on the NAS yet.", got
+                _restore_progress["step"] = "Copying the replay history (this can take a long time)"
+                files, size = restore_replay(src, replay_dest)
+                done.append(f"replay history ({files} files, {_human(size)})")
+            return True, "Copied " + ", ".join(done) + " from the NAS." if done else "Nothing was chosen.", got
+        except OSError as e:
+            return False, f"Copying from the NAS failed: {e.strerror or e}", got
+        finally:
+            unmount()
+    except Exception as e:
+        log(f"nas restore: unexpected error: {e}")
+        return False, f"Restoring from the NAS failed: {e}", got
+    finally:
+        _restore_progress.update(running=False, step="", finished=time.time())
         _lock.release()
 
 
@@ -499,7 +779,7 @@ def take_update_anyway(kind: str) -> bool:
     return fresh and wanted == kind
 
 
-def record_result(config_dir, ok: bool, message: str, total: int, slot: Optional[str] = None) -> dict:
+def record_result(config_dir, ok: bool, message: str, total: int, slot: Optional[str] = None, retry: int = RETRY_SECONDS) -> dict:
     """Store the result of a run in the status file and return the new status."""
     status = load_status(config_dir)
     now = time.time()
@@ -511,6 +791,6 @@ def record_result(config_dir, ok: bool, message: str, total: int, slot: Optional
         if ok:
             status["done_slot"] = slot
         else:
-            status["next_retry"] = now + RETRY_SECONDS
+            status["next_retry"] = now + retry
     save_status(config_dir, status)
     return status

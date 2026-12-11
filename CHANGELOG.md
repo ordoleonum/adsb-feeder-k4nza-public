@@ -3,6 +3,23 @@
 What changed in each K4NZA ADS-B Feeder release. The newest release is at the top.
 The feeder's **Updates** page shows the newest entry as "What's new".
 
+## v3.0.15-47 (unreleased)
+
+**Backups**
+- **NAS backups now include the live map's replay history** (replay and heatmap), so a dead SD card or a
+  reflash no longer loses past days. It goes to one `replay-history` folder on the NAS; each backup copies
+  only new or changed files (the first one takes longer), and nothing in it is ever deleted.
+- **Restore from your NAS** on the Restore page: pick a backup from the list and bring back the settings
+  and graphs, the replay history (only days this feeder doesn't have) and the SkyStats data - no download
+  and upload through a computer any more.
+- NAS backups can now run **every hour** or **every 3 hours**. The page shows how far back the kept
+  copies reach.
+- **Backup page reorganized:** three clear choices (Settings / Settings and graphs / Full backup) that
+  say what each one contains, how big it is on this feeder and when to use it; Full backup is the
+  recommended one.
+- **Keep replay history** (Forever, 2 years, 1 year, 6 months, 90 days) is a choice on the Backup page
+  instead of a `MAX_GLOBE_HISTORY` line on the Expert page (a line already typed there still wins).
+
 ## v3.0.15-46 (2026-12-10)
 
 **System**

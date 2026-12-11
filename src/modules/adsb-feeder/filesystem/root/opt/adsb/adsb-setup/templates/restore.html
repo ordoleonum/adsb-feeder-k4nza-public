@@ -14,9 +14,35 @@
     {% endif %}
     {% endwith %}
   </div>
+<div class="k4-card mt-3 mb-2" id="nas-restore">
+  <h5 class="mb-2">Restore from your NAS</h5>
+  {% if nas_ready %}
+  <p class="mb-2">Bring back a backup straight from <code>{{ nas_place }}</code>, no download needed.
+    After a reflash: first bring back the <strong>settings</strong> (and the replay history), then turn SkyStats on if
+    it isn't, and come back for the <strong>SkyStats data</strong>.</p>
+  <button type="button" class="btn btn-secondary" id="k4-nas-look">Look on the NAS</button>
+  <div id="k4-nas-msg" class="mt-2"></div>
+  <form id="k4-nas-form" class="d-none mt-2">
+    <label class="form-label mb-0" for="k4-nas-run">Backup</label>
+    <select class="form-select mb-2" id="k4-nas-run" name="run"></select>
+    <div class="form-check"><input class="form-check-input" type="checkbox" id="k4-nas-settings" name="settings" value="1" checked>
+      <label class="form-check-label" for="k4-nas-settings">Settings and graphs (you choose which files on the next page)</label></div>
+    <div class="form-check"><input class="form-check-input" type="checkbox" id="k4-nas-replay" name="replay" value="1" checked>
+      <label class="form-check-label" for="k4-nas-replay">Replay history <span class="k4-muted" id="k4-nas-days"></span> &middot; only
+        days this feeder doesn't have; can take a long time</label></div>
+    <div class="form-check"><input class="form-check-input" type="checkbox" id="k4-nas-skystats" name="skystats" value="1"
+      {% if not is_enabled('skystats_db') %}disabled{% endif %}>
+      <label class="form-check-label" for="k4-nas-skystats">SkyStats data (replaces the current SkyStats history{% if not is_enabled('skystats_db') %}; turn SkyStats on first{% endif %})</label></div>
+    <button type="submit" class="btn btn-primary mt-2" id="k4-nas-start">Bring it back</button>
+  </form>
+  {% else %}
+  <p class="mb-0 k4-muted">Set up the NAS backup on the <a href="/backup#nas">Backup</a> page (after a reflash, enter the
+    same NAS address, folder and login as before), then come back here.</p>
+  {% endif %}
+</div>
 <div class="row">
   <div class="col-12 col-lg-6">
-    <h5 class="mt-3">Restore settings</h5>
+    <h5 class="mt-3">Restore settings from a file</h5>
     <p>Choose a configuration backup (<code>.zip</code>) made on the Backup page.</p>
     <form method="post" enctype="multipart/form-data" onsubmit="show_spinner(); return true;">
       <input class="form-control mb-2" type="file" name="file" accept=".zip,.backup" />
@@ -77,4 +103,94 @@
   </div>
   {% endif %}
 </div>
+{% if nas_ready %}
+<script>
+  // K4NZA: restore from the NAS
+  (function () {
+    const msg = document.getElementById("k4-nas-msg");
+    const form = document.getElementById("k4-nas-form");
+    const look = document.getElementById("k4-nas-look");
+    const settingsBox = document.getElementById("k4-nas-settings");
+    const skyBox = document.getElementById("k4-nas-skystats");
+    function say(cls, text, html) {
+      msg.className = "mt-2 alert " + cls;
+      msg.textContent = text;
+      if (html) msg.append(html);
+    }
+    function fmtRun(name) {
+      const m = name.match(/^(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})/);
+      return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : name;
+    }
+    function human(n) {
+      const u = ["bytes", "KB", "MB", "GB"]; let i = 0;
+      while (n >= 1024 && i < 3) { n /= 1024; i++; }
+      return (i ? n.toFixed(1) : n) + " " + u[i];
+    }
+    // settings restore restarts every container, so SkyStats data comes in a second round
+    settingsBox.addEventListener("change", () => { if (settingsBox.checked && !skyBox.disabled) skyBox.checked = false; });
+    skyBox.addEventListener("change", () => { if (skyBox.checked) settingsBox.checked = false; });
+    look.addEventListener("click", () => {
+      look.disabled = true;
+      say("alert-info", "Connecting to the NAS…");
+      fetch("/k4nza/nas-restore/list", { method: "POST", signal: AbortSignal.timeout(120000) })
+        .then((r) => r.json())
+        .then((d) => {
+          look.disabled = false;
+          if (!d.ok) { say("alert-warning", d.message); return; }
+          if (!d.runs.length && !d.replay_days.length) { say("alert-warning", "There are no backups on the NAS yet."); return; }
+          msg.className = "d-none";
+          const sel = document.getElementById("k4-nas-run");
+          sel.innerHTML = "";
+          d.runs.forEach((r) => {
+            const o = document.createElement("option");
+            o.value = r.name;
+            o.textContent = fmtRun(r.name) + " · " + human(r.bytes) + (r.skystats ? " · with SkyStats" : "");
+            sel.append(o);
+          });
+          const days = d.replay_days;
+          document.getElementById("k4-nas-days").textContent = days.length
+            ? "(" + days.length + " days, " + days[0] + " to " + days[days.length - 1] + ")" : "(none on the NAS yet)";
+          form.classList.remove("d-none");
+        })
+        .catch(() => { look.disabled = false; say("alert-warning", "The NAS did not answer. Try again."); });
+    });
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (skyBox.checked && !confirm("Replace the current SkyStats history with the one from this backup?")) return;
+      const body = new FormData(form);
+      document.getElementById("k4-nas-start").disabled = true;
+      fetch("/k4nza/nas-restore/start", { method: "POST", body: new URLSearchParams(body) })
+        .then((r) => r.json())
+        .then((d) => {
+          if (!d.ok) { document.getElementById("k4-nas-start").disabled = false; say("alert-warning", d.message); return; }
+          form.classList.add("d-none");
+          poll();
+        });
+    });
+    function poll() {
+      fetch("/api/k4nza/nas_restore_status", { cache: "no-store" })
+        .then((r) => r.json())
+        .then((s) => {
+          if (s.running || s.ok === null) {
+            say("alert-info", "Restoring from the NAS: " + (s.step || "starting") + "…");
+            setTimeout(poll, 3000);
+            return;
+          }
+          if (!s.ok) { say("alert-warning", s.message); document.getElementById("k4-nas-start").disabled = false; form.classList.remove("d-none"); return; }
+          if (s.settings_file) {
+            const a = document.createElement("a");
+            a.className = "btn btn-primary btn-sm ms-2";
+            a.href = "/executerestore?zipfile=" + encodeURIComponent(s.settings_file);
+            a.textContent = "Choose the settings to restore";
+            say("alert-success", s.message + " ", a);
+          } else {
+            say("alert-success", s.message);
+          }
+          if (s.skystats_started) setTimeout(() => location.reload(), 4000);
+        })
+        .catch(() => setTimeout(poll, 10000));
+    }
+  })();
+</script>
+{% endif %}
 {% endblock %}
