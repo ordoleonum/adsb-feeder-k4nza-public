@@ -3,7 +3,7 @@
 What changed in each K4NZA ADS-B Feeder release. The newest release is at the top.
 The feeder's **Updates** page shows the newest entry as "What's new".
 
-## v3.0.15-47 (unreleased)
+## v3.0.15-47 (2026-12-11)
 
 **Backups**
 - **NAS backups now include the live map's replay history** (replay and heatmap), so a dead SD card or a
