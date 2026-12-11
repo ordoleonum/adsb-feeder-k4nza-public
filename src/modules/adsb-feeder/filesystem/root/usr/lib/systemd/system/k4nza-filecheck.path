@@ -1,0 +1,13 @@
+# K4NZA: check the system files again after packages are installed (an update
+# replaces files, so the last result no longer applies). The check itself waits
+# until the install has finished.
+
+[Unit]
+Description=K4NZA re-check system files after package installs
+
+[Path]
+PathChanged=/var/lib/dpkg/status
+Unit=k4nza-filecheck.service
+
+[Install]
+WantedBy=paths.target

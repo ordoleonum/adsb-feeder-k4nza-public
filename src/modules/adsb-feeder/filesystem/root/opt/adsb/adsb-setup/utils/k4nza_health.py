@@ -85,24 +85,35 @@ def disk_errors(path: str = "/", sys_ext4: Path = Path("/sys/fs/ext4")) -> dict:
 
 
 FILECHECK_RESULT = Path("/var/lib/k4nza/filecheck.json")  # written by scripts/k4nza-filecheck.sh
+DPKG_STATUS = Path("/var/lib/dpkg/status")  # changes with every package install
 
 
-def file_check(result: Path = FILECHECK_RESULT) -> Optional[dict]:
+def file_check(result: Path = FILECHECK_RESULT, dpkg_status: Path = DPKG_STATUS) -> Optional[dict]:
     """The last weekly check of the system's program files against their install
     checksums: damaged files are an earlier sign of a failing card than the
     filesystem errors above (the card can hand back wrong data without the
-    filesystem noticing). None until the first check has run."""
+    filesystem noticing). None until the first check has run, and None again
+    after packages are installed (they may have replaced the files; the check
+    runs again by itself once the install is done)."""
     try:
         d = json.loads(result.read_text())
-        return {"count": int(d["count"]), "files": [str(f) for f in d.get("files", [])][:50], "epoch": int(d["epoch"])}
+        epoch = int(d["epoch"])
+        try:
+            if dpkg_status.stat().st_mtime > epoch:
+                return None
+        except OSError:
+            pass
+        return {"count": int(d["count"]), "files": [str(f) for f in d.get("files", [])][:50], "epoch": epoch}
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
 
-def card_health(path: str = "/", sys_ext4: Path = Path("/sys/fs/ext4"), result: Path = FILECHECK_RESULT) -> dict:
+def card_health(
+    path: str = "/", sys_ext4: Path = Path("/sys/fs/ext4"), result: Path = FILECHECK_RESULT, dpkg_status: Path = DPKG_STATUS
+) -> dict:
     """Filesystem errors plus the weekly file check, for the SD card tile."""
     r = disk_errors(path, sys_ext4)
-    fc = file_check(result)
+    fc = file_check(result, dpkg_status)
     r["damaged_files"] = fc["count"] if fc else None
     r["damaged_list"] = fc["files"] if fc else []
     r["files_checked_epoch"] = fc["epoch"] if fc else None

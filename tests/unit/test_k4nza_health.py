@@ -1,5 +1,6 @@
 """Tests for the top-bar Pi health readings."""
 
+import os
 import time
 
 from utils import k4nza_health
@@ -97,7 +98,7 @@ def test_disk_errors_unknown_when_not_ext4(tmp_path, monkeypatch):
 
 def test_card_health_without_file_check(tmp_path, monkeypatch):
     monkeypatch.setattr(k4nza_health, "_root_block_name", lambda path="/": "mmcblk0p2")
-    r = k4nza_health.card_health("/", _ext4(tmp_path), tmp_path / "none.json")
+    r = k4nza_health.card_health("/", _ext4(tmp_path), tmp_path / "none.json", tmp_path / "status")
     assert r["state"] == "ok" and r["damaged_files"] is None and r["files_checked_epoch"] is None
 
 
@@ -105,7 +106,7 @@ def test_card_health_damaged_files_mark_the_card_bad(tmp_path, monkeypatch):
     monkeypatch.setattr(k4nza_health, "_root_block_name", lambda path="/": "mmcblk0p2")
     res = tmp_path / "filecheck.json"
     res.write_text('{"epoch": 1796170000, "seconds": 400, "count": 2, "files": ["/usr/lib/a.ko.xz", "/usr/lib/b.ko.xz"]}')
-    r = k4nza_health.card_health("/", _ext4(tmp_path), res)
+    r = k4nza_health.card_health("/", _ext4(tmp_path), res, tmp_path / "status")
     assert r["state"] == "bad" and r["count"] == 0
     assert r["damaged_files"] == 2 and r["damaged_list"][0] == "/usr/lib/a.ko.xz"
     assert r["files_checked_epoch"] == 1796170000
@@ -116,10 +117,24 @@ def test_card_health_clean_check_stays_ok(tmp_path, monkeypatch):
     res = tmp_path / "filecheck.json"
     res.write_text('{"epoch": 1796170000, "seconds": 400, "count": 0, "files": []}')
     ext4 = _ext4(tmp_path)
-    r = k4nza_health.card_health("/", ext4, res)
+    r = k4nza_health.card_health("/", ext4, res, tmp_path / "status")
     assert r["state"] == "ok" and r["damaged_files"] == 0
     res.write_text("not json")
-    assert k4nza_health.card_health("/", ext4, res)["damaged_files"] is None
+    assert k4nza_health.card_health("/", ext4, res, tmp_path / "status")["damaged_files"] is None
+
+
+def test_card_health_ignores_a_check_older_than_the_last_install(tmp_path, monkeypatch):
+    # a check that ran before (or during) an update may have caught files being replaced
+    monkeypatch.setattr(k4nza_health, "_root_block_name", lambda path="/": "mmcblk0p2")
+    res = tmp_path / "filecheck.json"
+    res.write_text('{"epoch": 1796170000, "seconds": 400, "count": 1, "files": ["/usr/bin/x"]}')
+    status = tmp_path / "status"
+    status.write_text("")
+    os.utime(status, (1796170100, 1796170100))
+    r = k4nza_health.card_health("/", _ext4(tmp_path), res, status)
+    assert r["state"] == "ok" and r["damaged_files"] is None
+    os.utime(status, (1796169000, 1796169000))
+    assert k4nza_health.card_health("/", tmp_path, res, status)["state"] == "bad"
 
 
 MB = 1024**2

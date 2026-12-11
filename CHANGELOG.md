@@ -3,6 +3,15 @@
 What changed in each K4NZA ADS-B Feeder release. The newest release is at the top.
 The feeder's **Updates** page shows the newest entry as "What's new".
 
+## v3.0.15-46 (unreleased)
+
+**System**
+- **Fixed a false "SD card is failing" warning after an OS update.** The weekly file check could run
+  while an update was replacing files and report one as damaged. It now waits for installs to
+  finish, starts over if one begins mid-check, checks every flagged file a second time before
+  reporting it, and runs again by itself after each install. A result from before the last install
+  is no longer shown.
+
 ## v3.0.15-45 (2026-12-10)
 
 **Home**

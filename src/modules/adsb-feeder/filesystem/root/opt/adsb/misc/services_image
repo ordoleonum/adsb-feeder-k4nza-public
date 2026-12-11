@@ -5,3 +5,4 @@ adsb-zram.service
 k4nza-wifi.service
 k4nza-filecheck.timer
 k4nza-syslog.service
+k4nza-filecheck.path
