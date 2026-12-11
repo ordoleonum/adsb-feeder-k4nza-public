@@ -124,6 +124,8 @@ fi
 chmod +x /opt/adsb/k4nza/k4nza-wifi.sh
 # WiFi power saving off (delay spikes on the Pi's WiFi)
 bash /opt/adsb/scripts/k4nza-wifi-powersave.sh
+# Pi 5 SD card command queuing off (corruption with some A2 cards)
+bash /opt/adsb/scripts/k4nza-sd-cqe-off.sh
 if [ -f /boot/firmware/config.txt ] ; then
 	sed 's/$/\r/' /opt/adsb/k4nza/k4nza-wifi.txt > /boot/firmware/k4nza-wifi.txt
 elif [ -d /boot ] ; then

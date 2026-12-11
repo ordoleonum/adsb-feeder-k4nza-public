@@ -646,6 +646,8 @@ if [ -f /opt/adsb/os.adsb.feeder.image ] ; then
 
     # K4NZA: WiFi power saving off
     bash /opt/adsb/scripts/k4nza-wifi-powersave.sh || true
+    # K4NZA: Pi 5 SD card command queuing off (applies at next reboot)
+    bash /opt/adsb/scripts/k4nza-sd-cqe-off.sh || true
 fi
 
 # shellcheck disable=SC2164

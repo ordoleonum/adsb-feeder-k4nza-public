@@ -15,6 +15,12 @@ The feeder's **Updates** page shows the newest entry as "What's new".
   and notable visitors on **Activity**, **All interesting aircraft**, and the group headers on
   **Interesting** (its registrations already worked this way).
 
+**System**
+- **Pi 5: SD card command queuing turned off.** On A2-rated cards (budget ones especially) the Pi 5
+  uses a fast SD mode that has been linked to data going bad on the card after it was written.
+  New images ship with it off; existing feeders get it with this update, effective at the next reboot.
+  A feeder doesn't need the speed.
+
 ## v3.0.15-44 (2026-12-03)
 
 **Security**
