@@ -20,6 +20,17 @@ def _release(tag: str) -> str:
     return f"-{m.group(1)}" if m else tag
 
 
+def newer(tag: str, installed: str) -> bool:
+    """True when release tag is a later K4NZA build than the installed one
+    (a test build ahead of the newest release is not "behind")."""
+    a, b = re.search(r"-(\d+)$", tag or ""), re.search(r"-(\d+)$", installed or "")
+    if not a:
+        return False
+    if not b:
+        return tag != installed
+    return int(a.group(1)) > int(b.group(1))
+
+
 def summary(
     rx: Optional[dict],
     receiving_expected: bool,

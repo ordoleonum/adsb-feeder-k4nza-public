@@ -284,12 +284,13 @@ body:has(#k4-topbar) .container.pt-5 {
 @media (max-width: 991.98px) {
   #k4-sidebar {
     transform: translateX(-105%);
-    transition: transform 0.2s ease;
+    visibility: hidden; /* closed: out of the keyboard's way too */
+    transition: transform 0.2s ease, visibility 0.2s;
     width: min(85vw, 300px);
     bottom: calc(var(--k4-tabbar-h) + env(safe-area-inset-bottom));
     box-shadow: 8px 0 24px rgba(0, 0, 0, 0.3);
   }
-  body.k4-menu-open #k4-sidebar { transform: none; }
+  body.k4-menu-open #k4-sidebar { transform: none; visibility: visible; }
   body.k4-menu-open #k4-backdrop {
     display: block;
     position: fixed;

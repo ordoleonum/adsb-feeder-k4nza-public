@@ -5341,7 +5341,7 @@ class AdsbIm:
                 bool(under_voltage and under_voltage.value),
                 self.undervoltage_epoch,
             ),
-            update_tag=tag if tag and tag != installed else "",
+            update_tag=tag if k4nza_status.newer(tag, installed) else "",
             os_count=osu.get("count") or 0,
             reboot_needed=bool(osu.get("reboot_needed")),
         )

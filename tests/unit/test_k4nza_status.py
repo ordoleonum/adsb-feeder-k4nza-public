@@ -51,6 +51,14 @@ def test_updates():
     assert k4nza_status.summary(RX, True, OK, OK, OK, reboot_needed=True)["update"] == "Restart to finish updates"
 
 
+def test_only_a_later_build_is_an_update():
+    assert k4nza_status.newer("k4nza-v3.0.15-48", "k4nza-v3.0.15-47")
+    assert not k4nza_status.newer("k4nza-v3.0.15-47", "k4nza-v3.0.15-47")
+    assert not k4nza_status.newer("k4nza-v3.0.15-47", "k4nza-v3.0.15-48")
+    assert k4nza_status.newer("k4nza-v3.0.15-48", "unknown")
+    assert not k4nza_status.newer("", "k4nza-v3.0.15-47")
+
+
 def test_cors_only_for_skystats_on_the_same_host():
     co = k4nza_status.cors_origin
     assert co("http://adsb-feeder.local:5173", "adsb-feeder.local", 5173) == "http://adsb-feeder.local:5173"
