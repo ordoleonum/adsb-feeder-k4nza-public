@@ -62,6 +62,32 @@ def latest_release(use_cache: bool = True) -> dict:
     return result
 
 
+_bg_lock = threading.Lock()
+_bg = {"running": False, "t": 0.0}
+
+
+def latest_release_nowait(max_age: int = 3600) -> dict:
+    """The newest release as last fetched, without waiting on GitHub (for the
+    status card on every page). An old or missing answer is fetched again in
+    the background; until then this returns what is known, or {}."""
+    data = _cache["data"]
+    if data is None or time.time() - _cache["t"] >= max_age:
+        with _bg_lock:
+            # one try at a time, and at most every 10 minutes when GitHub can't be reached
+            if not _bg["running"] and time.time() - _bg["t"] >= 600:
+                _bg["running"] = True
+                _bg["t"] = time.time()
+
+                def fetch():
+                    try:
+                        latest_release(use_cache=False)
+                    finally:
+                        _bg["running"] = False
+
+                threading.Thread(target=fetch, daemon=True).start()
+    return data or {}
+
+
 def clear_cache() -> None:
     _cache["data"] = None
 

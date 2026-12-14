@@ -1,6 +1,6 @@
 {#- K4NZA dashboard shell: top bar + left sidebar (desktop) / bottom tabs (phones).
     Included from base.html in place of the stock navbar. Links that leave the
-    settings app (maps, graphs, SkyStats, logs) open in a new tab. -#}
+    settings app (maps, graphs, logs) open in a new tab; SkyStats opens in the same one. -#}
 {% set ap = active_page | default('') %}
 {% set nonadsb = env_value_by_tag("aggregator_choice") == 'nonadsb' %}
 {% set full_maps = env_value_by_tag("aggregator_choice") not in ['nano', 'nonadsb'] %}
@@ -38,83 +38,32 @@
 </a>
 {%- endmacro %}
 
+{#- the station's name block: the radar mark, the station name (Basic setup) in
+    monospace, "k4nza build -48" under it. In the sidebar on computers, in the
+    top bar on phones. Inline SVG, no image file, so cachebust.sh can't break it -#}
+{% set k4_station = (list_value_by_tag("site_name", 0) or "") | trim %}
+{% set k4_rel = (env_value_by_tag("base_version") or "") | string %}
+{% set k4_n = k4_rel.split("-")[-1] if "-" in k4_rel else "" %}
+{% set k4_brand %}
+<a class="k4-brand" href="{{ url_for('director') }}" title="{{ k4_station or 'ADS-B Feeder' }} - home">
+  <span class="k4-brand-icon" aria-hidden="true">
+    <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+      <circle cx="12" cy="12" r="9" stroke-opacity=".5"/><circle cx="12" cy="12" r="5" stroke-opacity=".75"/>
+      <path d="M12 12l6-6"/><circle cx="16.5" cy="8.5" r="1.4" fill="currentColor" stroke="none"/>
+    </svg>
+  </span>
+  <span class="k4-brand-text">
+    <span class="k4-brand-name">{{ k4_station or 'ADS-B Feeder' }}</span>
+    <span class="k4-brand-sub">k4nza build{% if k4_n and k4_n.isdigit() %} <b>-{{ k4_n }}</b>{% endif %}</span>
+  </span>
+</a>
+{% endset %}
+{% set ap_setup = ap in ['setup', 'advanced', 'expert'] %}
+
 <header id="k4-topbar">
   <button class="k4-iconbtn d-lg-none" type="button" id="k4-menu-toggle" aria-label="Open menu" aria-controls="k4-sidebar">{{ icon('menu') }}</button>
-  <a class="k4-brand" href="{{ url_for('director') }}">
-    {# built-in antenna mark (no image file, so cachebust.sh can't break it) #}
-    <span class="k4-brand-icon" aria-hidden="true">
-      <svg viewBox="4 4 40 40" width="32" height="32" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M24 20V38M18 38h12M24 26l-4 12M24 26l4 12" stroke-width="2.4"/>
-        <circle cx="24" cy="18" r="2.8" fill="currentColor" stroke="none"/>
-        <path d="M17.5 12.5a9 9 0 0 0 0 11M30.5 12.5a9 9 0 0 1 0 11" stroke-width="2.2"/>
-        <path d="M13 9a14 14 0 0 0 0 18M35 9a14 14 0 0 1 0 18" stroke-width="2.2" stroke-opacity=".5"/>
-      </svg>
-    </span>
-    <span class="k4-brand-text">
-      <span class="k4-brand-name">{{ list_value_by_tag("site_name", 0) or 'K4NZA Feeder' }}</span>
-      {# "k4nza build -34": the K4NZA release number from "v3.0.15(k4nza)-34" #}
-      {% set k4_rel = (env_value_by_tag("base_version") or "") | string %}
-      {% set k4_n = k4_rel.split("-")[-1] if "-" in k4_rel else "" %}
-      <span class="k4-brand-sub">k4nza build{% if k4_n and k4_n.isdigit() %} -{{ k4_n }}{% endif %}</span>
-    </span>
-  </a>
-  {% if not is_enabled('stage2') %}
-  {#- computers: one row of menus instead of the sidebar (phones keep the sidebar as their menu) -#}
-  {% set ap_map = ap in ['visualization'] %}
-  {% set ap_setup = ap in ['setup', 'advanced', 'expert', 'sdr_setup', 'aggregators', 'change_sdr_serial_ui'] %}
-  {% set ap_system = ap in ['updates', 'systemmgmt', 'backup', 'restore', 'info', 'support'] %}
-  <nav id="k4-topnav" aria-label="Main menu">
-    <a class="k4-tn {% if ap == 'index' %}active{% endif %}" href="{{ url_for('director') }}">Overview</a>
-    {% if base_ok %}
-    <details class="k4-tn-menu">
-      <summary class="k4-tn {% if ap_map %}active{% endif %}">Live map {{ icon('down') }}</summary>
-      <div class="k4-tn-panel">
-        {{ item(mapurl, 'Live map', 'plane', 'Aircraft you receive right now', newtab=True) }}
-        {% if full_maps %}{{ item('/map/?heatmap', 'Heatmap', 'map', 'Where aircraft were seen most', newtab=True) }}{% endif %}
-        {{ item('/map/?pTracks', 'Tracks', 'map', 'Flight paths from the last 24 hours', newtab=True) }}
-        {% if full_maps %}{{ item('/map/?replay', 'Replay', 'map', 'Play back earlier traffic', newtab=True) }}{% endif %}
-        {{ item('/visualization', 'Map options', 'sliders', 'Range rings, labels and map defaults', key='visualization') }}
-        {% if is_enabled('acarshub') or is_enabled('run_shipfeeder') or is_enabled('run_sonde') %}<div class="k4-tn-sep"></div>{% endif %}
-        {% if is_enabled('acarshub') %}{{ item('/acarshub', 'ACARS Hub', 'msg', 'Aircraft text messages', newtab=True) }}{% endif %}
-        {% if is_enabled('run_shipfeeder') %}{{ item('/aiscatcher', 'AIS Catcher', 'ship', 'Ships', newtab=True) }}{% endif %}
-        {% if is_enabled('run_sonde') %}{{ item('/radiosonde', 'Radiosonde', 'balloon', 'Weather balloons', newtab=True) }}{% endif %}
-      </div>
-    </details>
-    {% endif %}
-    {% if is_enabled('skystats') %}<a class="k4-tn" href="/skystats/" target="_blank" rel="noopener" title="Flight history, records and interesting aircraft (opens in a new tab)">SkyStats</a>{% endif %}
-    <details class="k4-tn-menu">
-      <summary class="k4-tn {% if ap_setup %}active{% endif %}">Setup {{ icon('down') }}</summary>
-      <div class="k4-tn-panel">
-        {{ item('/setup', 'Basic setup', 'sliders', 'Name, location, altitude, time zone', key='setup') }}
-        {% if base_ok %}
-        {{ item('/advanced', 'Advanced', 'sliders', 'SkyStats, extra decoders, temperature, healthcheck', key='advanced') }}
-        {{ item('/expert', 'Expert', 'sliders', 'Raw decoder options - only if following a guide', key='expert') }}
-        {{ item('/sdr_setup', 'Radio (SDR)', 'radio', 'USB radios, gain and reception tips', key='sdr_setup') }}
-        {% endif %}
-        {% if not ((not base_ok or env_value_by_tag('aggregator_choice') in ['micro', 'nano']) and not is_enabled('shipfeeder') and not is_enabled('acarshub')) %}
-        {{ item('/aggregators', 'Data sharing', 'share', 'Choose which flight-tracking sites get your data', key='aggregators') }}
-        {% endif %}
-      </div>
-    </details>
-    <details class="k4-tn-menu">
-      <summary class="k4-tn {% if ap_system %}active{% endif %}">System {{ icon('down') }}</summary>
-      <div class="k4-tn-panel">
-        {{ item('/updates', 'Updates', 'refresh', 'Update the Pi OS and the feeder software', key='updates') }}
-        {{ item('/systemmgmt', 'Management', 'server', 'Reboot, shut down, WiFi, SSH, remote access', key='systemmgmt') }}
-        {% if base_ok and full_maps %}{{ item('/stats/', 'Graphs', 'chart', 'Message rate, range and signal over time', newtab=True) }}{% endif %}
-        {{ item('/backup', 'Backup', 'save', 'Download your settings and SkyStats data', key='backup') }}
-        {{ item('/restore', 'Restore', 'save', 'Load settings or SkyStats data from a backup', key='restore') }}
-        <div class="k4-tn-sep"></div>
-        {{ item('/logs/', 'Logs', 'help', 'Live log of what the feeder is doing', newtab=True) }}
-        {{ item('/info', 'Support info', 'help', 'Versions, disk, memory, containers', key='info') }}
-        {{ item('/support', 'Share diagnostics', 'help', 'Download anonymized logs and report a problem on GitHub', key='support') }}
-      </div>
-    </details>
-  </nav>
-  {% endif %}
+  {{ k4_brand }}
   <div class="k4-top-spacer"></div>
-  {#- right-hand buttons in one box, the same width as the brand on computers,
-      so the menu sits in the middle of the window (k4nza.css) -#}
   <div class="k4-top-end">
   {% if base_ok and not nonadsb %}
   <a id="k4-status-pill" class="k4-pill" href="{{ mapurl }}" target="_blank" rel="noopener" title="Messages per second your radio is decoding (opens the live map)">
@@ -125,12 +74,13 @@
   </div>
 </header>
 {# elements the stock scripts still reference. Outside the top bar: the stock
-   script un-hides it on wide screens, and inside the bar's grid it became a
-   second row that pushed everything 8 px up #}
+   script un-hides it on wide screens #}
 <span id="kofi-navbar-button" class="d-none"></span>
 
 <div id="k4-backdrop" class="d-lg-none"></div>
 <aside id="k4-sidebar" aria-label="Main menu">
+  <div class="k4-side-brand">{{ k4_brand }}</div>
+  <div class="k4-side-scroll">
   {% if is_enabled('stage2') %}
   <div class="k4-nav-group">
     <div class="k4-nav-title">Target</div>
@@ -143,8 +93,9 @@
   </div>
   {% endif %}
 
-  <nav class="k4-nav-group">
-    {{ item(url_for('director'), 'Home', 'home', 'Status, feeds and quick links', key='index') }}
+  <nav class="k4-nav-group" aria-label="Live">
+    <div class="k4-nav-title">Live</div>
+    {{ item(url_for('director'), 'Overview', 'home', 'Status, feeds and quick links', key='index') }}
     {% if base_ok %}
     {{ item(mapurl, 'Live map', 'plane', 'Aircraft you receive right now', newtab=True, id='k4-nav-livemap') }}
     <div class="k4-nav-sub" role="group" aria-label="More map views">
@@ -155,22 +106,23 @@
     </div>
     {% endif %}
     {% if is_enabled('skystats') %}
-    {{ item('/skystats/', 'SkyStats', 'star', 'Flight history, records, interesting aircraft and export', newtab=True, id='skystats-navbar-button') }}
+    {{ item('/skystats/', 'SkyStats', 'chart', 'Flight history, records, interesting aircraft and export', id='skystats-navbar-button') }}
+    <div class="k4-nav-sub" role="group" aria-label="SkyStats sections">
+      {{ item('/skystats/?tab=activity', 'Activity', 'chart', 'Range, signal and traffic over time') }}
+      {{ item('/skystats/?tab=routes', 'Routes', 'share', 'Airlines, airports and routes') }}
+      {{ item('/skystats/?tab=interesting', 'Interesting', 'star', 'Military, government, police and rare aircraft') }}
+      {{ item('/skystats/?tab=records', 'Records', 'star', 'Fastest, highest, lowest and notable events') }}
+    </div>
     {% endif %}
     {% if is_enabled('acarshub') %}{{ item('/acarshub', 'ACARS Hub', 'msg', 'Aircraft text messages', newtab=True, id='k4-nav-acarshub') }}{% endif %}
     {% if is_enabled('run_shipfeeder') %}{{ item('/aiscatcher', 'AIS Catcher', 'ship', 'Ships', newtab=True, id='k4-nav-aiscatcher') }}{% endif %}
     {% if is_enabled('run_sonde') %}{{ item('/radiosonde', 'Radiosonde', 'balloon', 'Weather balloons', newtab=True, id='k4-nav-radiosonde') }}{% endif %}
   </nav>
 
-  <nav class="k4-nav-group">
-    <div class="k4-nav-title">Setup</div>
-    {{ item('/setup', 'Stage 2 setup' if is_enabled('stage2') else 'Basic setup', 'sliders', 'Name, location, altitude, time zone', key='setup') }}
+  <nav class="k4-nav-group" aria-label="Station">
+    <div class="k4-nav-title">Station</div>
     {% if base_ok %}
-    <div class="k4-nav-sub" role="group" aria-label="More setup pages">
-      {{ item('/advanced', 'Advanced', 'sliders', 'SkyStats, extra decoders, temperature, healthcheck', key='advanced') }}
-      {{ item('/expert', 'Expert', 'sliders', 'Raw decoder options - only if following a guide', key='expert') }}
-    </div>
-    {{ item('/sdr_setup', 'Radio (SDR)', 'radio', 'USB radios, gain and reception tips', key='sdr_setup') }}
+    {{ item('/sdr_setup', 'Radio &amp; antenna' | safe, 'radio', 'USB radios, gain and reception tips', key='sdr_setup') }}
     {% endif %}
     {% if not is_enabled('stage2') %}
     {% if not ((not base_ok or env_value_by_tag('aggregator_choice') in ['micro', 'nano']) and not is_enabled('shipfeeder') and not is_enabled('acarshub')) %}
@@ -179,23 +131,30 @@
     {% else %}
     {{ item('#', 'Data sharing', 'share', 'Data sharing for the selected micro feeder', id='data_sharing_current_link') }}
     {% endif %}
+    {{ item('/setup', 'Stage 2 setup' if is_enabled('stage2') else 'Setup', 'sliders', 'Name, location, altitude, time zone', key='setup') }}
+    {% if base_ok and ap_setup %}
+    <div class="k4-nav-sub" role="group" aria-label="More setup pages">
+      {{ item('/advanced', 'Advanced', 'sliders', 'SkyStats, extra decoders, temperature, healthcheck', key='advanced') }}
+      {{ item('/expert', 'Expert', 'sliders', 'Raw decoder options - only if following a guide', key='expert') }}
+    </div>
+    {% endif %}
   </nav>
 
-  <nav class="k4-nav-group">
+  <nav class="k4-nav-group" aria-label="System">
     <div class="k4-nav-title">System</div>
     {{ item('/updates', 'Updates', 'refresh', 'Update the Pi OS and the feeder software', key='updates') }}
+    {{ item('/backup', 'Backup', 'save', 'Download your settings and SkyStats data', key='backup') }}
+    {{ item('/restore', 'Restore', 'save', 'Load settings or SkyStats data from a backup', key='restore') }}
     {{ item('/systemmgmt', 'Management', 'server', 'Reboot, shut down, WiFi, SSH, remote access', key='systemmgmt') }}
     {% if base_ok and full_maps %}
     {{ item('/stats/', 'Graphs', 'chart', 'Message rate, range and signal over time', newtab=True) }}
     {% endif %}
-    {{ item('/backup', 'Backup', 'save', 'Download your settings and SkyStats data', key='backup') }}
-    {{ item('/restore', 'Restore', 'save', 'Load settings or SkyStats data from a backup', key='restore') }}
     {% if is_enabled('stage2') and full_maps %}
     {{ item('/stats_1/', 'Current stats', 'chart', 'Graphs for the selected micro feeder', newtab=True, id='stats_current') }}
     {% endif %}
   </nav>
 
-  <nav class="k4-nav-group">
+  <nav class="k4-nav-group" aria-label="Help">
     <div class="k4-nav-title">Help</div>
     {{ item('/logs/', 'Logs', 'help', 'Live log of what the feeder is doing', newtab=True) }}
     {{ item('/info', 'Support info', 'help', 'Versions, disk, memory, containers', key='info') }}
@@ -207,12 +166,22 @@
     Problems? <a href="https://github.com/ordoleonum/adsb-feeder-k4nza-public/issues" target="_blank" rel="noopener">Report them here</a>, not to adsb.im.<br>
     <a href="https://ko-fi.com/ordoleonum" target="_blank" rel="noopener">Support it on Ko-fi</a>
   </div>
+  </div>
+
+  {#- the station at a glance; filled by k4nza-ui.js from /api/k4nza/status -#}
+  {% if request.endpoint != 'login' %}
+  <div class="k4-syscard" id="k4-syscard" hidden aria-live="polite">
+    <a class="k4-syscard-head" href="{{ url_for('director') }}"><span class="k4-dot" aria-hidden="true"></span><span id="k4-sys-head"></span></a>
+    <span id="k4-sys-line"></span>
+    <a id="k4-sys-update" href="/updates" hidden></a>
+  </div>
+  {% endif %}
 </aside>
 
 <nav id="k4-tabbar" class="d-lg-none" aria-label="Quick navigation">
   <a href="{{ url_for('director') }}" class="{% if ap == 'index' %}active{% endif %}">{{ icon('home') }}<span>Home</span></a>
   {% if base_ok %}<a href="{{ mapurl }}" target="_blank" rel="noopener">{{ icon('plane') }}<span>Map</span></a>{% endif %}
-  {% if is_enabled('skystats') %}<a href="/skystats/" target="_blank" rel="noopener">{{ icon('star') }}<span>SkyStats</span></a>
+  {% if is_enabled('skystats') %}<a href="/skystats/">{{ icon('chart') }}<span>SkyStats</span></a>
   {% elif base_ok and full_maps %}<a href="/stats/" target="_blank" rel="noopener">{{ icon('chart') }}<span>Graphs</span></a>{% endif %}
   <a href="/updates" class="{% if ap == 'updates' %}active{% endif %}">{{ icon('refresh') }}<span>Updates</span></a>
   <button type="button" id="k4-tab-menu">{{ icon('menu') }}<span>Menu</span></button>

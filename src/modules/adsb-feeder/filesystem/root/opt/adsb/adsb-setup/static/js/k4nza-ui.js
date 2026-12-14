@@ -157,6 +157,26 @@
       .finally(() => { statusBusy = false; });
   }
 
+  // ---------- status card (bottom of the menu) ----------
+  function updateSysCard() {
+    fetch("/api/k4nza/status", { signal: AbortSignal.timeout(15000) })
+      .then((r) => r.json())
+      .then((st) => {
+        const card = $id("k4-syscard");
+        if (!card || !st || !st.headline) return;
+        card.dataset.state = st.state;
+        $id("k4-sys-head").textContent = st.headline;
+        const line = $id("k4-sys-line");
+        line.textContent = st.line || "";
+        line.hidden = !st.line;
+        const up = $id("k4-sys-update");
+        up.textContent = st.update || "";
+        up.hidden = !st.update;
+        card.hidden = false;
+      })
+      .catch(() => { /* keep the last reading; hidden until the first one */ });
+  }
+
   // ---------- Pi health tiles (Home page) ----------
   const GB = 1024 * 1024 * 1024;
   function fmtBytes(b) {
@@ -323,8 +343,8 @@
         input.focus();
         return;
       }
-      // opened by this page (no noopener) so SkyStats' Feeder button can close the tab
-      window.open("/skystats/?q=" + encodeURIComponent(q) + "&k4theme=" + currentTheme(), "_blank");
+      // SkyStats opens in this tab, in the same light / dark look
+      window.location.href = "/skystats/?q=" + encodeURIComponent(q) + "&k4theme=" + currentTheme();
     };
     button.addEventListener("click", go);
     // narrow screens: a placeholder that fits instead of one cut off mid-word
@@ -658,7 +678,6 @@
     if (linked) {
       const q = a.registration || a.hex.toUpperCase();
       card.href = "/skystats/?q=" + encodeURIComponent(q);
-      card.target = "_blank";
       card.title = "Open " + q + " in SkyStats";
     }
     // no aircraft (e.g. "None yet today"): no photo box, so on a new station the
@@ -763,8 +782,6 @@
       const row = el(a && a.hex ? "a" : "div", "k4-first");
       if (a && a.hex) {
         row.href = "/skystats/?q=" + encodeURIComponent(a.registration || a.hex.toUpperCase());
-        row.target = "_blank";
-        row.rel = "noopener";
       }
       const mid = el("span");
       mid.appendChild(el("div", "k4-first-what", what));
@@ -920,9 +937,10 @@
     if (sidebar) sidebar.addEventListener("click", (e) => { if (e.target.closest("a")) closeMenu(); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
 
-    // screens outside the settings app (maps, graphs, SkyStats, logs, other
-    // decoders) always open in a new tab, wherever they are linked from
-    const external = /^\/(map(_\d+)?|stats(_\d+)?|skystats|acarshub|aiscatcher|radiosonde|logs|graphs1090|dump978|fa|fr24|planefinder|radarbox)(\/|\?|$)/;
+    // screens outside the settings app (maps, graphs, logs, other decoders)
+    // always open in a new tab, wherever they are linked from. SkyStats opens
+    // in this tab: it has the same menu, so the way back is always there.
+    const external = /^\/(map(_\d+)?|stats(_\d+)?|acarshub|aiscatcher|radiosonde|logs|graphs1090|dump978|fa|fr24|planefinder|radarbox)(\/|\?|$)/;
     document.querySelectorAll("a[href]").forEach((a) => {
       const href = a.getAttribute("href");
       if (href && external.test(href) && !a.target) {
@@ -931,10 +949,10 @@
       }
     });
 
-    // the live map and SkyStats open in a tab this page opens itself, so their
-    // Feeder buttons can close that tab and land back here (browsers only let a
-    // page close a tab that a script opened). Ctrl/middle click still opens normally.
-    const mapPath = /^\/(map(_\d+)?|skystats)(\/|\?|$)/;
+    // the live map opens in a tab this page opens itself, so its Feeder button
+    // can close that tab and land back here (browsers only let a page close a
+    // tab that a script opened). Ctrl/middle click still opens normally.
+    const mapPath = /^\/map(_\d+)?(\/|\?|$)/;
     document.addEventListener("click", (e) => {
       const a = e.target.closest && e.target.closest("a[href]");
       if (!a || a.target !== "_blank" || e.defaultPrevented) return;
@@ -948,6 +966,24 @@
       const w = window.open(href, "_blank");
       if (w) e.preventDefault(); // blocked: let the link open the usual way
     });
+
+    // SkyStats (another port, so its own light / dark setting): start it in this look
+    document.addEventListener("click", (e) => {
+      const a = e.target.closest && e.target.closest("a[href]");
+      if (!a || a.target || e.defaultPrevented) return;
+      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      let url;
+      try { url = new URL(a.href, location.href); } catch (err) { return; }
+      if (url.host !== location.host || !/^\/skystats(\/|$)/.test(url.pathname)) return;
+      url.searchParams.set("k4theme", currentTheme());
+      e.preventDefault();
+      window.location.href = url.href;
+    });
+
+    if ($id("k4-syscard")) {
+      updateSysCard();
+      setInterval(() => { if (!document.hidden) updateSysCard(); }, 60000);
+    }
 
     if ($id("k4-health-tiles")) {
       updateHealth();

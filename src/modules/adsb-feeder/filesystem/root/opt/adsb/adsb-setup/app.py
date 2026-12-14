@@ -44,7 +44,15 @@ from flask import (
     url_for,
 )
 from flask.logging import logging as flask_logging  # pyright: ignore[reportPrivateImportUsage]
-from utils import k4nza_backup_info, k4nza_csrf, k4nza_health, k4nza_nas_backup, k4nza_skystats_db, k4nza_updates
+from utils import (
+    k4nza_backup_info,
+    k4nza_csrf,
+    k4nza_health,
+    k4nza_nas_backup,
+    k4nza_skystats_db,
+    k4nza_status,
+    k4nza_updates,
+)
 from utils.agg_status import AggStatus, Healthcheck, ImStatus
 from utils.auth import WebAuth
 from utils.background import Background
@@ -430,6 +438,8 @@ class AdsbIm:
         self.app.add_url_rule("/api/k4nza/os_status", "k4nza_os_status", self.k4nza_os_status)
         # SD card, SkyStats data and power readings for the top bar
         self.app.add_url_rule("/api/k4nza/health", "k4nza_health", self.k4nza_health)
+        # the status card at the bottom of the menu (feeder and SkyStats)
+        self.app.add_url_rule("/api/k4nza/status", "k4nza_status", self.k4nza_status)
         # live-map styling, loaded by tar1090's config.js (see TAR1090_CONFIGJS_APPEND in docker-compose.yml)
         self.app.add_url_rule("/api/k4nza/map/<name>", "k4nza_map_file", self.k4nza_map_file)
         # the route SkyStats looked up for a callsign (the live map uses it for "??" routes)
@@ -5305,6 +5315,45 @@ class AdsbIm:
                 self.undervoltage_epoch,
             ),
         }
+
+    def k4nza_status(self):
+        under_voltage = self._d.env_by_tags("under_voltage")
+        receiving = self._d.is_enabled("base_config") and self._d.env_by_tags("aggregator_choice").value != "nonadsb"
+        rx = None
+        if receiving:
+            try:
+                stats = self.stage2_stats()
+                stats = json.loads(stats) if isinstance(stats, str) else stats
+                rx = stats[0] if stats else None
+            except Exception as e:
+                print_err(f"k4nza_status: no receiver stats: {e}")
+        latest = k4nza_updates.latest_release_nowait() or {}
+        installed = k4nza_updates.installed_version()
+        tag = latest.get("tag", "") if latest.get("ok") else ""
+        osu = k4nza_updates.os_status(start_check=False)
+        body = k4nza_status.summary(
+            rx,
+            receiving,
+            k4nza_health.sd_usage("/"),
+            k4nza_health.card_health("/"),
+            k4nza_health.power_status(
+                k4nza_health.read_throttled(),
+                bool(under_voltage and under_voltage.value),
+                self.undervoltage_epoch,
+            ),
+            update_tag=tag if tag and tag != installed else "",
+            os_count=osu.get("count") or 0,
+            reboot_needed=bool(osu.get("reboot_needed")),
+        )
+        resp = make_response(json.dumps(body))
+        resp.mimetype = "application/json"
+        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["Vary"] = "Origin"
+        origin = k4nza_status.cors_origin(request.headers.get("Origin"), request.host, self._d.env_by_tags("skystatsport").value)
+        if origin:
+            resp.headers["Access-Control-Allow-Origin"] = origin
+            resp.headers["Access-Control-Allow-Credentials"] = "true"
+        return resp
 
     def k4nza_map_file(self, name):
         # fixed names only: these files sit outside static/ so cachebust.sh doesn't rename them.

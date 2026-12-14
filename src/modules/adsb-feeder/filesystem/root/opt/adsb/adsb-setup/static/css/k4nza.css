@@ -724,57 +724,7 @@ a[title="Privacy Policy"] { display: inline-block; padding: 0.3rem 0.4rem; margi
 .k4-pill[data-state="good"] { background: var(--k4-good-soft); color: var(--k4-good-ink) !important; }
 .k4-pill[data-state="good"] .k4-dot { background: var(--k4-good); box-shadow: none; }
 
-/* top menu (computers) */
-#k4-topnav { display: none; align-items: center; gap: 2px; }
-@media (min-width: 992px) {
-  #k4-topnav { display: flex; }
-  body:has(#k4-topnav) #k4-sidebar,
-  body:has(#k4-topnav) #k4-backdrop { display: none !important; }
-  body:has(#k4-topnav) { padding-left: 0 !important; }
-}
-.k4-tn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  min-height: 44px;
-  padding: 0 0.85rem;
-  border-radius: 12px;
-  color: var(--k4-text-2) !important;
-  font-weight: 650;
-  font-size: 0.92rem;
-  text-decoration: none;
-  cursor: pointer;
-  list-style: none;
-  white-space: nowrap;
-}
-.k4-tn::-webkit-details-marker { display: none; }
-.k4-tn:hover { background: var(--k4-side-hover); }
-.k4-tn.active { background: var(--k4-accent-soft); color: var(--k4-accent-ink) !important; }
-.k4-tn .k4-ico { width: 16px; height: 16px; opacity: 0.7; }
-.k4-tn-menu { position: relative; }
-.k4-tn-menu[open] > .k4-tn { background: var(--k4-side-hover); }
-.k4-tn-panel {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  z-index: 1050;
-  min-width: 250px;
-  padding: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  background: var(--k4-surface);
-  border: 1px solid var(--k4-border);
-  border-radius: 16px;
-  box-shadow: var(--k4-shadow-pop);
-}
-.k4-tn-panel .k4-nav-item { color: var(--k4-text) !important; min-height: 40px; }
-.k4-tn-panel .k4-nav-item:hover { background: var(--k4-side-hover); }
-.k4-tn-panel .k4-nav-item.active { background: var(--k4-accent-soft); color: var(--k4-accent-ink) !important; }
-.k4-tn-panel .k4-nav-item .k4-ico { color: var(--k4-muted); }
-.k4-tn-sep { height: 1px; margin: 4px 8px; background: var(--k4-border); }
-
-/* phone menu (the sidebar) in the light look */
+/* the sidebar in the light look */
 #k4-sidebar { border-right: 1px solid var(--k4-border); }
 .k4-nav-item { color: var(--k4-top-text) !important; }
 .k4-nav-item .k4-ico { color: var(--k4-top-muted); }
@@ -1002,34 +952,97 @@ a.k4-highlight-link:focus-visible { outline: 2px solid var(--k4-accent); outline
   #k4-topbar #k4-status-pill { padding: 0.4rem 0.7rem; }
 }
 
-/* -34: laptop widths (top menu shown, 992-1199 px): the station name, the
-   status pill and the light/dark button keep their size; the menu and the
-   gaps tighten instead, so "adsb-k4nza" isn't cut to "adsb-…" */
+/* the status pill and the light/dark button keep their size */
 #k4-topbar .k4-brand-icon,
 #k4-topbar #k4-status-pill,
 #k4-topbar #k4-theme-toggle { flex-shrink: 0; }
-@media (min-width: 992px) and (max-width: 1199.98px) {
-  #k4-topbar { column-gap: 0.6rem; }
-  .k4-tn { padding: 0 0.55rem; }
-}
 
-/* -42: the right-hand buttons as one box. Computers: three columns - the
-   station name at the left edge, the menu in the middle of the window, the
-   buttons at the right edge (SkyStats' header matches). The side columns are
-   equal unless the name needs more room; then the menu moves right just
-   enough, and the name is never cut. */
 .k4-top-end { display: flex; align-items: center; column-gap: inherit; flex-shrink: 0; }
-@media (min-width: 992px) {
-  #k4-topbar {
-    display: grid;
-    grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
-  }
-  #k4-topbar .k4-brand { grid-column: 1; justify-self: start; }
-  #k4-topnav { grid-column: 2; }
-  #k4-topbar .k4-top-spacer { display: none; }
-  #k4-topbar .k4-top-end { grid-column: 3; justify-self: end; }
-}
 
 /* Home: "Turn on SkyStats" card (shown only while SkyStats is off) */
 .k4-sky-off-list { margin: 0 0 1rem; padding-left: 1.2rem; columns: 2 17rem; column-gap: 2rem; }
 .k4-sky-off-list li { margin-bottom: 0.2rem; break-inside: avoid; }
+
+/* ======================================================================
+   -48: the menu is a sidebar on computers too. The station's name block
+   heads it, the status card sits at its foot; the top bar keeps only the
+   receiving pill and the light/dark switch (on phones also the menu button
+   and the name block)
+   ====================================================================== */
+:root { --k4-sidebar-w: 264px; --k4-warn-ink: #92400e; --k4-bad-ink: #b91c1c; }
+[data-mdb-theme="dark"] { --k4-warn-ink: #fbbf24; --k4-bad-ink: #fca5a5; }
+.k4-brand-icon { width: 40px; height: 40px; border-radius: 12px; }
+.k4-brand-icon svg { width: 26px; height: 26px; }
+.k4-brand-text { gap: 2px; }
+.k4-brand-name {
+  font-family: var(--k4-mono);
+  font-weight: 700;
+  font-size: 0.98rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.k4-brand-sub { font-family: var(--k4-font); font-size: 0.74rem; font-weight: 500; color: var(--k4-muted); }
+.k4-brand-sub b { font-weight: 700; color: var(--k4-accent-ink); }
+
+#k4-sidebar { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+.k4-side-brand { display: none; }
+.k4-side-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0.75rem 0.6rem 0.5rem; scrollbar-width: thin; }
+
+@media (min-width: 992px) {
+  #k4-sidebar { top: 0; z-index: 1045; }
+  .k4-side-brand { display: block; flex: none; padding: 1rem 1rem 0.35rem; }
+  .k4-side-brand .k4-brand-icon { width: 44px; height: 44px; border-radius: 13px; }
+  .k4-side-brand .k4-brand-icon svg { width: 28px; height: 28px; }
+  .k4-side-brand .k4-brand-name { font-size: 1.02rem; }
+  #k4-topbar {
+    left: var(--k4-sidebar-w);
+    display: flex;
+    justify-content: flex-end;
+    padding: 0 1.5rem;
+    background: var(--k4-bg);
+    border-bottom: 0;
+  }
+  #k4-topbar > .k4-brand { display: none; }
+}
+
+/* status card */
+.k4-syscard {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin: 0.4rem 0.75rem 0.85rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--k4-border);
+  border-radius: 14px;
+  background: var(--k4-surface-2);
+  color: var(--k4-text-2);
+  font-size: 0.78rem;
+}
+.k4-syscard[hidden], .k4-syscard [hidden] { display: none; }
+.k4-syscard-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--k4-text) !important;
+  font-weight: 700;
+  font-size: 0.85rem;
+  text-decoration: none;
+}
+.k4-syscard .k4-dot { flex: none; width: 8px; height: 8px; }
+.k4-syscard[data-state="good"] .k4-syscard-head { color: var(--k4-good-ink) !important; }
+.k4-syscard[data-state="good"] .k4-dot { background: var(--k4-good); }
+.k4-syscard[data-state="warn"] .k4-syscard-head { color: var(--k4-warn-ink) !important; }
+.k4-syscard[data-state="warn"] .k4-dot { background: var(--k4-warn); }
+.k4-syscard[data-state="bad"] .k4-syscard-head { color: var(--k4-bad-ink) !important; }
+.k4-syscard[data-state="bad"] .k4-dot { background: var(--k4-bad); }
+#k4-sys-update { font-weight: 700; color: var(--k4-accent-ink); text-decoration: none; }
+#k4-sys-update:hover { text-decoration: underline; }
+@media (max-height: 760px) and (min-width: 992px) {
+  .k4-sidebar-foot { display: none; }
+}
+/* phones: the name block shares the top bar with the pill and two buttons */
+@media (max-width: 575px) {
+  #k4-topbar .k4-brand-name { font-size: 0.9rem; letter-spacing: 0.02em; }
+  #k4-topbar .k4-brand-icon { width: 36px; height: 36px; border-radius: 10px; }
+}

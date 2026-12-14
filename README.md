@@ -338,17 +338,19 @@ The image is for Raspberry Pi (64-bit) only and has no maintainer SSH key built 
 
 ## Everyday use
 
-The menu at the top (or the **Menu** tab on a phone) has everything:
+The menu at the left (the **Menu** tab on a phone) has everything. It starts with your station name and
+the build number, and ends with a status card: "All systems normal" or what needs attention, the
+message rate, and whether an update is waiting.
 
-| Page | What it's for |
+| Section | What's in it |
 |---|---|
-| **Overview** | The dashboard: what you're tracking, today's highlights, history search, station health |
-| **Live map** | What you're receiving right now; Heatmap, Tracks, Replay and Map options are in its menu |
-| **SkyStats** | Activity (the report), Routes, Interesting, Records (with the notable events log) and **Search**; **Export** is under its gear |
-| **Setup** | Basic setup, Advanced, Radio (SDR) with a reception guide, and Data sharing |
-| **System** | Updates (with **Go back**), Management, **Graphs** (how well your station is doing over hours, days and months), Backup and Restore (with the nightly NAS backup), logs and diagnostics |
+| **Live** | **Overview** (the dashboard: what you're tracking, today's highlights, history search, station health); **Live map** with Heatmap, Tracks, Replay and Map options; **SkyStats** with Activity (the report), Routes, Interesting, Records (with the notable events log) and **Search**, and **Export** under its gear |
+| **Station** | Radio & antenna (with a reception guide), Data sharing, Setup (with Advanced and Expert) |
+| **System** | Updates (with **Go back**), Backup and Restore (with the NAS backup), Management, **Graphs** (how well your station is doing over hours, days and months) |
+| **Help** | Logs, Support info, Share diagnostics |
 
-The live map, graphs and SkyStats open in a new browser tab.
+The live map, graphs and logs open in a new browser tab (marked ↗). SkyStats opens in the same tab and
+has the same menu.
 
 ## Better reception
 

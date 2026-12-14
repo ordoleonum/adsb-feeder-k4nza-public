@@ -3,6 +3,20 @@
 What changed in each K4NZA ADS-B Feeder release. The newest release is at the top.
 The feeder's **Updates** page shows the newest entry as "What's new".
 
+## v3.0.15-48 (unreleased)
+
+**Look and menu**
+- **The menu is a sidebar on computers too**, grouped as Live, Station, System and Help. Live map and
+  its views (Heatmap, Tracks, Replay) are listed under it with a ↗ mark, as they open in a new tab.
+  SkyStats and its sections (Activity, Routes, Interesting, Records) are listed under SkyStats.
+- **New name block at the top of the menu:** a radar mark, your station name (from Basic setup) in
+  monospace capitals, or ADS-B FEEDER when none is set, and "k4nza build -48" under it.
+- **Status card at the foot of the menu** on every page: "All systems normal", or what needs attention
+  (no radio data, disk getting full, storage errors, low power), the message rate, and whether a feeder
+  or Pi OS update is waiting.
+- **SkyStats opens in the same tab** and has the same sidebar, name block and status card, so every
+  feeder page is one click away and there is no extra tab to close.
+
 ## v3.0.15-47 (2026-12-11)
 
 **Backups**

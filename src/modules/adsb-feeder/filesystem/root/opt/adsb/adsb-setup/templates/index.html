@@ -95,14 +95,13 @@
           <span class="k4-accent-text" id="k4-tile-today">&ndash;</span> since midnight.</h1>
       </div>
       {% if k4sky %}
-      {# aircraft search: opens the SkyStats Search tab in a new tab; not a <form>, so the
-         page stays as it is and more searches can follow #}
+      {# aircraft search: opens the SkyStats Search tab in this tab #}
       <div class="k4-card k4-search" role="search">
         <input class="form-control" type="search" id="k4-search-input" autocomplete="off" spellcheck="false"
                placeholder="Search your history: N812DN, A1B2C3, DAL1423, B739 or Delta"
                data-short-placeholder="Search your history"
                aria-label="Search SkyStats for a registration, hex code, callsign, type or operator">
-        <button class="btn btn-primary" type="button" id="k4-search-btn" title="Opens SkyStats in a new tab">Search</button>
+        <button class="btn btn-primary" type="button" id="k4-search-btn" title="Opens SkyStats">Search</button>
       </div>
       {% endif %}
     </section>
@@ -169,7 +168,7 @@
      minute; "Past events" opens the log on its Records tab): hidden on days with none #}
   <div class="col-12 mb-3" id="k4-firsts" hidden>
     <section class="k4-card">
-      <div class="k4-card-head"><h2>Today's notable events</h2><a href="/skystats/?tab=records" target="_blank" rel="noopener">Past events</a></div>
+      <div class="k4-card-head"><h2>Today's notable events</h2><a href="/skystats/?tab=records">Past events</a></div>
       <ul class="k4-firsts-list" id="k4-firsts-list"></ul>
     </section>
   </div>
