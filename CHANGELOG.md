@@ -3,7 +3,7 @@
 What changed in each K4NZA ADS-B Feeder release. The newest release is at the top.
 The feeder's **Updates** page shows the newest entry as "What's new".
 
-## v3.0.15-48 (unreleased)
+## v3.0.15-48 (2026-12-13)
 
 **Look and menu**
 - **The menu is a sidebar on computers too**, grouped as Live, Station, System and Help. Live map and
