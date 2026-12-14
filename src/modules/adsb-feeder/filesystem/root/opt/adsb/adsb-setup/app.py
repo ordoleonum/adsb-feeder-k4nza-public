@@ -5323,6 +5323,9 @@ class AdsbIm:
         if receiving:
             try:
                 stats = self.stage2_stats()
+                # stage2_stats answers the API: a Response, not the list itself
+                if hasattr(stats, "get_data"):
+                    stats = stats.get_data(as_text=True)
                 stats = json.loads(stats) if isinstance(stats, str) else stats
                 rx = stats[0] if stats else None
             except Exception as e:

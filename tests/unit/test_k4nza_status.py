@@ -3,6 +3,8 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from flask import Response
+
 from utils import k4nza_status
 
 from tests.unit.test_k4nza_api_access import _make
@@ -83,7 +85,10 @@ def test_endpoint_needs_login():
 @patch("utils.k4nza_updates.latest_release_nowait", return_value={})
 def test_endpoint_answers_skystats_only(*_mocks):
     im, client = _make(logged_in=True)
-    im.stage2_stats = lambda: '[{"pps": 5, "mps": 100, "uptime": 900, "planes": 3, "tplanes": 9}]'
+    # the real stage2_stats returns a Flask Response, as the API answers
+    im.stage2_stats = lambda: Response(
+        '[{"pps": 5, "mps": 100, "uptime": 900, "planes": 3, "tplanes": 9}]', mimetype="application/json"
+    )
     im.undervoltage_epoch = 0
     im._d.is_enabled.side_effect = lambda tag: tag == "base_config"
     values = {"aggregator_choice": "all", "skystatsport": 5173, "under_voltage": False}
