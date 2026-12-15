@@ -13,7 +13,7 @@ updates you can undo, nightly backups to a NAS, and far fewer writes to the SD c
 > or SkyStats channels.
 
 [![Latest release](https://img.shields.io/github/v/release/ordoleonum/adsb-feeder-k4nza-public?label=download&color=2ea44f)](https://github.com/ordoleonum/adsb-feeder-k4nza-public/releases/latest)
-[![Support me on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20this%20build-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/ordoleonum)
+[![Support me on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20this%20build-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/k4nza)
 
 **[Quick start](#quick-start)** · **[Tour](#a-quick-tour)** · **[Install](#install)** · **[What's new](CHANGELOG.md)** · **[SkyStats-K4NZA](https://github.com/ordoleonum/skystats-k4nza)**
 
@@ -392,4 +392,4 @@ This project is licensed under the **GPL-3.0**, like the original (see
 [LICENSE](https://github.com/ordoleonum/adsb-feeder-k4nza-public/blob/main/LICENSE)). The original
 adsb.im documentation is in the [adsb.im repository](https://github.com/dirkhh/adsb-feeder-image#readme).
 
-If this build is useful to you, you can [support it on Ko-fi](https://ko-fi.com/ordoleonum). 73, K4NZA
+If this build is useful to you, you can [support it on Ko-fi](https://ko-fi.com/k4nza). 73, K4NZA
