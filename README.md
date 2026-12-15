@@ -1,7 +1,5 @@
 # K4NZA ADS-B Feeder
 
-**Turn a Raspberry Pi into a plane-spotting station you can leave alone for months.**
-
 It's Dirk Hohndel's [adsb.im feeder](https://github.com/dirkhh/adsb-feeder-image) (v3.0.15) underneath,
 plus a searchable history of every aircraft you've heard, a dashboard you can read at a glance,
 updates you can undo, nightly backups to a NAS, and far fewer writes to the SD card.
