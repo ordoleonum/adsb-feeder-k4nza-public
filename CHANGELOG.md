@@ -3,13 +3,17 @@
 What changed in each K4NZA ADS-B Feeder release. The newest release is at the top.
 The feeder's **Updates** page shows the newest entry as "What's new".
 
-## v3.0.15-49 (unreleased)
+## v3.0.15-49 (2026-12-18)
 
 **SkyStats**
-- **New installs keep 730 days of SkyStats data** instead of keeping it forever, so the database can
-  no longer fill the SD card over the years. Older days are rolled into summaries first, so records and
-  totals are kept. A feeder that was already set up keeps its current setting (forever, unless you
-  changed it).
+- **Route lookups use https** and fall back to adsb.lol when the first route service doesn't answer. The route service can be changed with a setting.
+- **The SkyStats Home page loads faster:** its answers are kept for 30 seconds, so opening it again or on several screens doesn't redo the database work.
+- Fewer error lines in the log while the feeder starts and the database isn't ready yet.
+- **New installs keep 730 days of SkyStats data** instead of keeping it forever, so the database can no longer fill the SD card over the years. Older days are rolled into summaries first, so records and totals are kept. A feeder that was already set up keeps its current setting (forever, unless you changed it).
+
+**Fixes**
+- The status card at the foot of the menu no longer says "No data from the radio" while the radio is working.
+- The Ko-fi links go to ko-fi.com/k4nza.
 
 ## v3.0.15-48 (2026-12-13)
 
