@@ -58,6 +58,7 @@ from utils.auth import WebAuth
 from utils.background import Background
 from utils.config import (
     config_lock,
+    read_values_from_config_json,
     read_values_from_env_file,
     write_values_to_config_json,
     write_values_to_env_file,
@@ -756,6 +757,14 @@ class AdsbIm:
         if not self._d.is_enabled("is_sonde_feeder"):
             self._d.env_by_tags("is_sonde_feeder").value = self._d.is_enabled("sonde")
         # fmt: on
+
+        # K4NZA -49: SkyStats retention default went from 0 (keep forever) to 730 days.
+        # Write the value once so the default only applies to new installs: a feeder that
+        # was already set up and never chose a value keeps everything, as before.
+        if "SKYSTATS_RETENTION_DAYS" not in read_values_from_config_json():
+            retention = self._d.env_by_tags("skystats_retention_days")
+            retention.value = "0" if self._d.is_enabled("base_config") else retention.default
+            print_err(f"SkyStats retention set to {retention.valuestr} days (first start of -49)")
 
         print_err("startup: run handle_implied_settings()")
         self.handle_implied_settings()

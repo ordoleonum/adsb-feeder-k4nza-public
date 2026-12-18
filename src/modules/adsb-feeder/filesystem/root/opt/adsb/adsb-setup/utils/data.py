@@ -1038,8 +1038,9 @@ class Data:
         Env("SKYSTATS_ABOVE_RADIUS", default="20", tags=["skystats_above_radius"]),
         Env("SKYSTATS_DOMESTIC_COUNTRY_ISO", default="", tags=["skystats_domestic_country_iso"]),
         Env("SKYSTATS_DB_DATA_PATH", default=str(ADSB_BASE_DIR / "skystats-db"), tags=["skystats_db_data_path"]),
-        # optional SkyStats data retention in days (0 = keep forever)
-        Env("SKYSTATS_RETENTION_DAYS", default="0", tags=["skystats_retention_days"]),
+        # SkyStats data retention in days (0 = keep forever). New installs keep 730 days;
+        # feeders set up before -49 are pinned to "0" at startup (app.py) so they keep everything
+        Env("SKYSTATS_RETENTION_DAYS", default="730", tags=["skystats_retention_days"]),
         # default display units for the live map and SkyStats: nautical, imperial or metric
         Env("FEEDER_DISPLAY_UNITS", default="nautical", tags=["display_units"]),
     }

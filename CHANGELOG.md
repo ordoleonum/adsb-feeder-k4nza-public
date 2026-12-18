@@ -3,6 +3,14 @@
 What changed in each K4NZA ADS-B Feeder release. The newest release is at the top.
 The feeder's **Updates** page shows the newest entry as "What's new".
 
+## v3.0.15-49 (unreleased)
+
+**SkyStats**
+- **New installs keep 730 days of SkyStats data** instead of keeping it forever, so the database can
+  no longer fill the SD card over the years. Older days are rolled into summaries first, so records and
+  totals are kept. A feeder that was already set up keeps its current setting (forever, unless you
+  changed it).
+
 ## v3.0.15-48 (2026-12-13)
 
 **Look and menu**
